@@ -3,8 +3,6 @@ name: Build ILIMITADO APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -12,17 +10,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Baixar arquivos
         uses: actions/checkout@v4
-
-      - name: Extrair projeto
-        run: |
-          unzip -o ILIMITADO-1.2.2-pronto-para-compilar.zip -d projeto
-          ROOT="$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)"
-          test -n "$ROOT"
-          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
-          test -f "$ROOT/app/build.gradle.kts"
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -36,22 +27,37 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Preparar Android SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        uses: android-actions/setup-android@v3
 
-      - name: Gerar APK
+      - name: Instalar ferramentas Android
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Extrair projeto corrigido
+        run: |
+          unzip -o ILIMITADO-corrigido-1.0.0.zip -d projeto
+          ROOT="$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          test -n "$ROOT"
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+          test -f "$ROOT/app/build.gradle.kts"
+
+      - name: Gerar Gradle Wrapper
         run: |
           cd "$PROJECT_DIR"
           gradle wrapper --gradle-version 8.11.1
           chmod +x gradlew
+
+      - name: Compilar APK
+        run: |
+          cd "$PROJECT_DIR"
           ./gradlew --no-daemon :app:assembleDebug
 
       - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.2
+          name: ILIMITADO-1.0.0
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
           
