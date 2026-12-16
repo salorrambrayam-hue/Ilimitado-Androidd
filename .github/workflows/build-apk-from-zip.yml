@@ -1,3 +1,4 @@
+
 name: Build ILIMITADO APK
 
 on:
@@ -18,7 +19,10 @@ jobs:
       - name: Extrair projeto
         run: |
           unzip -o ILIMITADO-1.2.2-pronto-para-compilar.zip -d projeto
-          find projeto -name settings.gradle.kts
+          ROOT="$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          test -n "$ROOT"
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+          test -f "$ROOT/app/build.gradle.kts"
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -31,18 +35,23 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Configurar Android
-        uses: android-actions/setup-android@v3
+      - name: Preparar Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Gerar APK
         run: |
-          cd projeto
+          cd "$PROJECT_DIR"
           gradle wrapper --gradle-version 8.11.1
           chmod +x gradlew
-          ./gradlew :app:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug
 
       - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.2.2
-          path: projeto/**/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
