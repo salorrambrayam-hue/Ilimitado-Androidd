@@ -1,0 +1,48 @@
+name: Build ILIMITADO APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar arquivos
+        uses: actions/checkout@v4
+
+      - name: Extrair projeto
+        run: |
+          unzip -o ILIMITADO-1.2.2-pronto-para-compilar.zip -d projeto
+          find projeto -name settings.gradle.kts
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Configurar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Gerar APK
+        run: |
+          cd projeto
+          gradle wrapper --gradle-version 8.11.1
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
+
+      - name: Salvar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-1.2.2
+          path: projeto/**/app/build/outputs/apk/debug/*.apk
