@@ -100,7 +100,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "Tentativa de compilação $attempt de 3"
 
-            if gradle --no-daemon --stacktrace :app:assembleDebug; then
+            if gradle --no-daemon --stacktrace --info :app:assembleDebug; then
               echo "APK compilado com sucesso!"
               exit 0
             fi
