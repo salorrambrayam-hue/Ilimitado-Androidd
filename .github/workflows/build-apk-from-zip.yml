@@ -1,11 +1,10 @@
-
-name: Build ILIMITADO APK 1.0.2
+name: Build ILIMITADO APK 1.0.3
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "ILIMITADO-1.0.2-fonte.zip"
+      - "ILIMITADO-1.0.3-fonte.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -32,24 +31,23 @@ jobs:
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          cmdline-tools-version: "14742923"
 
-      - name: Instalar ferramentas Android
+      - name: Aceitar licenças e instalar ferramentas Android
         run: |
+          yes | sdkmanager --licenses
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Extrair projeto
+      - name: Extrair projeto e validar versão
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP="ILIMITADO-1.0.2-fonte.zip"
+          ZIP="ILIMITADO-1.0.3-fonte.zip"
           test -f "$ZIP" || {
-            echo "ERRO: ZIP 1.0.2 não encontrado."
+            echo "ERRO: $ZIP não encontrado na raiz do repositório."
             exit 1
           }
 
@@ -62,7 +60,7 @@ jobs:
           \) -print -quit)"
 
           test -n "$SETTINGS" || {
-            echo "ERRO: settings.gradle não encontrado."
+            echo "ERRO: settings.gradle não encontrado dentro do ZIP."
             exit 1
           }
 
@@ -71,31 +69,29 @@ jobs:
 
           BUILD_FILE="$ROOT/app/build.gradle.kts"
           test -f "$BUILD_FILE" || BUILD_FILE="$ROOT/app/build.gradle"
-
           test -f "$BUILD_FILE" || {
-            echo "ERRO: módulo app não encontrado."
+            echo "ERRO: arquivo de build do módulo app não encontrado."
             exit 1
           }
 
-          grep -q 'versionName = "1.0.2"' "$BUILD_FILE" || {
-            echo "ERRO: versão incorreta."
+          grep -q 'versionName = "1.0.3"' "$BUILD_FILE" || {
+            echo "ERRO: versionName diferente de 1.0.3."
             exit 1
           }
-
-          grep -q 'versionCode = 11' "$BUILD_FILE" || {
-            echo "ERRO: código da versão incorreto."
+          grep -q 'versionCode = 12' "$BUILD_FILE" || {
+            echo "ERRO: versionCode diferente de 12."
             exit 1
           }
 
       - name: Compilar APK
         run: |
           cd "$PROJECT_DIR"
-          gradle --no-daemon :app:assembleDebug
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.2-APK
+          name: ILIMITADO-1.0.3-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
