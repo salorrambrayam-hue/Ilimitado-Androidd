@@ -1,126 +1,103 @@
+
 name: Build ILIMITADO APK
 
 on:
-workflow_dispatch:
-push:
-paths:
-- "*.zip"
-- ".github/workflows/build-apk-from-zip.yml"
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
-contents: read
+  contents: read
 
 jobs:
-build:
-runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Baixar arquivos
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
 
-  - name: Configurar Java 17
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: "17"
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-  - name: Configurar Android SDK
-    uses: android-actions/setup-android@v4
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
 
-  - name: Instalar Android SDK 36
-    shell: bash
-    run: |
-      set -euo pipefail
-      yes | sdkmanager --licenses
-      sdkmanager --install \
-        "platform-tools" \
-        "platforms;android-36" \
-        "build-tools;36.0.0"
+      - name: Instalar componentes do Android SDK
+        shell: bash
+        run: |
+          set -e
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-  - name: Localizar, extrair e validar projeto
-    shell: bash
-    run: |
-      set -euo pipefail
+      - name: Extrair e validar código-fonte
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      mapfile -t ZIPS < <(find . -maxdepth 1 -type f -iname 'ILIMITADO*.zip' -print)
+          shopt -s nullglob
+          zips=(./ILIMITADO*.zip)
 
-      if [ "${#ZIPS[@]}" -eq 0 ]; then
-        echo "ERRO: nenhum ZIP ILIMITADO encontrado."
-        exit 1
-      fi
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "ERRO: coloque exatamente um ZIP de fonte ILIMITADO na raiz do repositório."
+            printf 'Encontrado: %s\n' "${zips[@]}"
+            exit 1
+          fi
 
-      if [ "${#ZIPS[@]}" -ne 1 ]; then
-        echo "ERRO: mais de um ZIP ILIMITADO encontrado."
-        printf '%s\n' "${ZIPS[@]}"
-        exit 1
-      fi
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          unzip -q "${zips[0]}" -d "$GITHUB_WORKSPACE/source"
 
-      ZIP="${ZIPS[0]}"
-      mkdir -p projeto
-      unzip -q "$ZIP" -d projeto
+          settings_file="$(find "$GITHUB_WORKSPACE/source" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
 
-      SETTINGS="$(find projeto -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
+          if [ -z "$settings_file" ]; then
+            echo "ERRO: settings.gradle ou settings.gradle.kts não encontrado."
+            exit 1
+          fi
 
-      if [ -z "$SETTINGS" ]; then
-        echo "ERRO: settings.gradle não encontrado."
-        exit 1
-      fi
+          project_dir="$(dirname "$settings_file")"
 
-      ROOT="$(dirname "$SETTINGS")"
-      BUILD_FILE="$ROOT/app/build.gradle.kts"
-      [ -f "$BUILD_FILE" ] || BUILD_FILE="$ROOT/app/build.gradle"
+          if [ ! -f "$project_dir/gradlew" ] || [ ! -f "$project_dir/gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "ERRO: Gradle Wrapper ausente."
+            exit 1
+          fi
 
-      if [ ! -s "$BUILD_FILE" ]; then
-        echo "ERRO: build.gradle do módulo app não encontrado."
-        exit 1
-      fi
+          if [ ! -f "$project_dir/app/build.gradle" ] && [ ! -f "$project_dir/app/build.gradle.kts" ]; then
+            echo "ERRO: módulo app não encontrado."
+            exit 1
+          fi
 
-      if [ ! -s "$ROOT/gradlew" ] || [ ! -s "$ROOT/gradle/wrapper/gradle-wrapper.properties" ]; then
-        echo "ERRO: Gradle Wrapper ausente."
-        exit 1
-      fi
+          chmod +x "$project_dir/gradlew"
+          echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
 
-      VERSION_NAME="$(grep -Eo 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$BUILD_FILE" | head -n1 | sed -E 's/.*"([^"]+)"/\1/')"
-      VERSION_CODE="$(grep -Eo 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$BUILD_FILE" | head -n1 | grep -Eo '[0-9]+$')"
+      - name: Compilar APK Debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
-        echo "ERRO: não foi possível identificar a versão."
-        exit 1
-      fi
+      - name: Validar APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
-      chmod +x "$ROOT/gradlew"
+          if [ ! -s "$apk" ]; then
+            echo "ERRO: APK não foi gerado."
+            exit 1
+          fi
 
-      echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
-      echo "APP_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
-      echo "APP_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          ls -lh "$apk"
 
-      echo "Projeto validado: $VERSION_NAME ($VERSION_CODE)."
-      echo "Nenhuma versão foi modificada."
-
-  - name: Compilar APK
-    shell: bash
-    run: |
-      set -euo pipefail
-      cd "$PROJECT_DIR"
-      ./gradlew --no-daemon --stacktrace :app:assembleDebug
-
-  - name: Verificar APK
-    shell: bash
-    run: |
-      set -euo pipefail
-      APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-      test -s "$APK" || {
-        echo "ERRO: APK não encontrado."
-        exit 1
-      }
-
-      ls -lh "$APK"
-
-  - name: Publicar APK
-    uses: actions/upload-artifact@v4
-    with:
-      name: ILIMITADO-${{ env.APP_VERSION }}-APK
-      path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-      if-no-files-found: error
-      retention-days: 14
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
