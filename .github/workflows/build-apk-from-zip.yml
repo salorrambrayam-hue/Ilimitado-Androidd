@@ -34,6 +34,7 @@ jobs:
 
       - name: Aceitar licenças e instalar ferramentas Android
         run: |
+          set +o pipefail
           yes | sdkmanager --licenses
           sdkmanager --install \
             "platform-tools" \
