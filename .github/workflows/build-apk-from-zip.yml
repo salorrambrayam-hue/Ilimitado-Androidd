@@ -31,7 +31,9 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: "14742923"
 
       - name: Instalar ferramentas Android
         run: |
@@ -46,12 +48,13 @@ jobs:
           set -euo pipefail
 
           ZIP="ILIMITADO-1.0.1-void-safety.zip"
+
           if [ ! -f "$ZIP" ]; then
             ZIP="ilimitado-corrigido.zip"
           fi
 
           if [ ! -f "$ZIP" ]; then
-            echo "ERRO: arquivo ZIP não encontrado."
+            echo "ERRO: arquivo ZIP não encontrado na raiz."
             exit 1
           fi
 
