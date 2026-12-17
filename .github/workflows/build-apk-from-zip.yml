@@ -36,7 +36,7 @@ jobs:
 
       - name: Extrair projeto corrigido
         run: |
-          unzip -o ILIMITADO-corrigido-1.0.0.zip -d projeto
+          unzip -o ilimitado-corrigido.zip -d projeto
           ROOT="$(find projeto -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           test -n "$ROOT"
           echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
@@ -56,7 +56,7 @@ jobs:
       - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.0
+          name: ILIMITADO-corrigido
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
