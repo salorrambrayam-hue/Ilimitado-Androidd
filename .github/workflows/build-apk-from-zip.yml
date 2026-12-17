@@ -1,87 +1,85 @@
-
 name: Build ILIMITADO APK
 
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - "ilimitado-corrigido.zip"
-      - ".github/workflows/build-apk-from-zip.yml"
+workflow_dispatch:
+push:
+paths:
+- "ilimitado-corrigido.zip"
+- ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
-  contents: read
+contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+build:
+runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+steps:
+  - name: Baixar arquivos
+    uses: actions/checkout@v4
 
-    steps:
-      - name: Baixar arquivos
-        uses: actions/checkout@v4
+  - name: Configurar Java
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: "17"
 
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+  - name: Configurar Gradle
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: "8.11.1"
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+  - name: Configurar Android SDK
+    uses: android-actions/setup-android@v3
 
-      - name: Instalar ferramentas Android
-        run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+  - name: Instalar ferramentas Android
+    run: |
+      sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-36" \
+        "build-tools;36.0.0"
 
-      - name: Extrair projeto
-        shell: bash
-        run: |
-          set -e
+  - name: Extrair e localizar projeto
+    shell: bash
+    run: |
+      set -euo pipefail
 
-          test -f ilimitado-corrigido.zip
-          mkdir -p projeto
-          unzip -o ilimitado-corrigido.zip -d projeto
+      if [ ! -f "ilimitado-corrigido.zip" ]; then
+        echo "ERRO: ilimitado-corrigido.zip não está na raiz do repositório."
+        exit 1
+      fi
 
-          ROOT="$(find projeto -type f \( \
-            -name settings.gradle.kts -o \
-            -name settings.gradle \
-          \) -printf '%h\n' | head -n 1)"
+      mkdir -p projeto
+      unzip -o ilimitado-corrigido.zip -d projeto
 
-          if [ -z "$ROOT" ]; then
-            echo "ERRO: settings.gradle não encontrado."
-            exit 1
-          fi
+      SETTINGS="$(find projeto -type f \( \
+        -name settings.gradle.kts -o \
+        -name settings.gradle \
+      \) -print -quit)"
 
-          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+      if [ -z "$SETTINGS" ]; then
+        echo "ERRO: não encontrei settings.gradle ou settings.gradle.kts no ZIP."
+        exit 1
+      fi
 
-          if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
-             [ ! -f "$ROOT/app/build.gradle" ]; then
-            echo "ERRO: build.gradle do módulo app não encontrado."
-            exit 1
-          fi
+      ROOT="$(dirname "$SETTINGS")"
+      echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
 
-      - name: Gerar Gradle Wrapper
-        run: |
-          cd "$PROJECT_DIR"
-          gradle wrapper --gradle-version 8.11.1
-          chmod +x gradlew
+      if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
+         [ ! -f "$ROOT/app/build.gradle" ]; then
+        echo "ERRO: não encontrei o arquivo Gradle do módulo app."
+        exit 1
+      fi
 
-      - name: Compilar APK
-        run: |
-          cd "$PROJECT_DIR"
-          ./gradlew --no-daemon :app:assembleDebug
+  - name: Compilar APK
+    run: |
+      cd "$PROJECT_DIR"
+      gradle --no-daemon :app:assembleDebug
 
-      - name: Salvar APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ILIMITADO-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-          
+  - name: Salvar APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: ILIMITADO-APK
+      path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+      if-no-files-found: error
+      retention-days: 14
