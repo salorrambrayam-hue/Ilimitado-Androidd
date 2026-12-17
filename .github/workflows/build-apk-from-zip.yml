@@ -14,10 +14,9 @@ contents: read
 jobs:
 build:
 runs-on: ubuntu-latest
-
 steps:
-  - name: Baixar arquivos
-    uses: actions/checkout@v4
+- name: Baixar arquivos
+uses: actions/checkout@v4
 
   - name: Configurar Java
     uses: actions/setup-java@v4
@@ -44,38 +43,18 @@ steps:
     shell: bash
     run: |
       set -euo pipefail
-
       ZIP="ILIMITADO-1.0.1-void-safety.zip"
       if [ ! -f "$ZIP" ]; then
         ZIP="ilimitado-corrigido.zip"
       fi
-
-      if [ ! -f "$ZIP" ]; then
-        echo "ERRO: ZIP do projeto não encontrado na raiz."
-        exit 1
-      fi
-
+      test -f "$ZIP" || { echo "ZIP não encontrado na raiz"; exit 1; }
       mkdir -p projeto
       unzip -o "$ZIP" -d projeto
-
-      SETTINGS="$(find projeto -type f \( \
-        -name settings.gradle.kts -o \
-        -name settings.gradle \
-      \) -print -quit)"
-
-      if [ -z "$SETTINGS" ]; then
-        echo "ERRO: settings.gradle não encontrado."
-        exit 1
-      fi
-
+      SETTINGS="$(find projeto -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
+      test -n "$SETTINGS" || { echo "settings.gradle não encontrado"; exit 1; }
       ROOT="$(dirname "$SETTINGS")"
       echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
-
-      if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
-         [ ! -f "$ROOT/app/build.gradle" ]; then
-        echo "ERRO: módulo app não encontrado."
-        exit 1
-      fi
+      test -f "$ROOT/app/build.gradle.kts" || test -f "$ROOT/app/build.gradle"
 
   - name: Compilar APK
     run: |
