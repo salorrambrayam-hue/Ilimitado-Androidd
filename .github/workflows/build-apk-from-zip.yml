@@ -15,6 +15,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Baixar arquivos
         uses: actions/checkout@v4
@@ -30,17 +34,30 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Preparar Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configurar Android SDK existente
+        shell: bash
+        run: |
+          set -e
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERRO: sdkmanager não encontrado."
+            exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          chmod +x "$SDKMANAGER"
 
       - name: Aceitar licenças Android
+        shell: bash
         run: |
           set +o pipefail
           yes | sdkmanager --licenses
 
       - name: Instalar ferramentas Android
+        shell: bash
         run: |
-          sdkmanager \
+          set -e
+          sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
@@ -49,7 +66,6 @@ jobs:
         shell: bash
         run: |
           set -e
-
           test -f ilimitado-corrigido.zip
           mkdir -p projeto
           unzip -o ilimitado-corrigido.zip -d projeto
@@ -60,7 +76,7 @@ jobs:
           \) -printf '%h\n' | head -n 1)"
 
           if [ -z "$ROOT" ]; then
-            echo "ERRO: arquivo settings.gradle não encontrado."
+            echo "ERRO: settings.gradle não encontrado."
             exit 1
           fi
 
@@ -68,7 +84,7 @@ jobs:
 
           if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
              [ ! -f "$ROOT/app/build.gradle" ]; then
-            echo "ERRO: arquivo Gradle do módulo app não encontrado."
+            echo "ERRO: build.gradle do módulo app não encontrado."
             exit 1
           fi
 
