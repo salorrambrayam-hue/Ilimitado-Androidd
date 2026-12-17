@@ -1,9 +1,10 @@
-name: Build ILIMITADO APK
+name: Build ILIMITADO APK 1.0.1
 
 on:
 workflow_dispatch:
 push:
 paths:
+- "ILIMITADO-1.0.1-void-safety.zip"
 - "ilimitado-corrigido.zip"
 - ".github/workflows/build-apk-from-zip.yml"
 
@@ -39,18 +40,24 @@ steps:
         "platforms;android-36" \
         "build-tools;36.0.0"
 
-  - name: Extrair e localizar projeto
+  - name: Extrair projeto
     shell: bash
     run: |
       set -euo pipefail
 
-      if [ ! -f "ilimitado-corrigido.zip" ]; then
-        echo "ERRO: ilimitado-corrigido.zip não está na raiz do repositório."
+      ZIP="ILIMITADO-1.0.1-void-safety.zip"
+
+      if [ ! -f "$ZIP" ]; then
+        ZIP="ilimitado-corrigido.zip"
+      fi
+
+      if [ ! -f "$ZIP" ]; then
+        echo "ERRO: nenhum ZIP do projeto foi encontrado na raiz."
         exit 1
       fi
 
       mkdir -p projeto
-      unzip -o ilimitado-corrigido.zip -d projeto
+      unzip -o "$ZIP" -d projeto
 
       SETTINGS="$(find projeto -type f \( \
         -name settings.gradle.kts -o \
@@ -58,7 +65,7 @@ steps:
       \) -print -quit)"
 
       if [ -z "$SETTINGS" ]; then
-        echo "ERRO: não encontrei settings.gradle ou settings.gradle.kts no ZIP."
+        echo "ERRO: settings.gradle não encontrado."
         exit 1
       fi
 
@@ -67,7 +74,7 @@ steps:
 
       if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
          [ ! -f "$ROOT/app/build.gradle" ]; then
-        echo "ERRO: não encontrei o arquivo Gradle do módulo app."
+        echo "ERRO: módulo app não encontrado."
         exit 1
       fi
 
@@ -76,10 +83,10 @@ steps:
       cd "$PROJECT_DIR"
       gradle --no-daemon :app:assembleDebug
 
-  - name: Salvar APK
+  - name: Publicar APK
     uses: actions/upload-artifact@v4
     with:
-      name: ILIMITADO-APK
+      name: ILIMITADO-1.0.1-void-safety-APK
       path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
       if-no-files-found: error
       retention-days: 14
