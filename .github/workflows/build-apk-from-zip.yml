@@ -1,11 +1,10 @@
-
 name: Build ILIMITADO APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "*.zip"
+      - "ILIMITADO-fonte-atual.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -31,67 +30,78 @@ jobs:
       - name: Instalar componentes do Android SDK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
+          # Evita que o SIGPIPE do comando yes encerre a etapa com erro.
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Extrair e validar código-fonte
+        id: source
         shell: bash
         run: |
           set -euo pipefail
 
-          shopt -s nullglob
-          zips=(./ILIMITADO*.zip)
-
-          if [ "${#zips[@]}" -ne 1 ]; then
-            echo "ERRO: coloque exatamente um ZIP de fonte ILIMITADO na raiz do repositório."
-            printf 'Encontrado: %s\n' "${zips[@]}"
+          zip="./ILIMITADO-fonte-atual.zip"
+          if [ ! -f "$zip" ]; then
+            echo "ERRO: envie o código-fonte com o nome ILIMITADO-fonte-atual.zip para a raiz do repositório."
             exit 1
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/source"
-          unzip -q "${zips[0]}" -d "$GITHUB_WORKSPACE/source"
+          unzip -q "$zip" -d "$GITHUB_WORKSPACE/source"
 
           settings_file="$(find "$GITHUB_WORKSPACE/source" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-
           if [ -z "$settings_file" ]; then
-            echo "ERRO: settings.gradle ou settings.gradle.kts não encontrado."
+            echo "ERRO: settings.gradle ou settings.gradle.kts não encontrado no ZIP."
             exit 1
           fi
 
           project_dir="$(dirname "$settings_file")"
-
-          if [ ! -f "$project_dir/gradlew" ] || [ ! -f "$project_dir/gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "ERRO: Gradle Wrapper ausente."
+          wrapper_properties="$project_dir/gradle/wrapper/gradle-wrapper.properties"
+          if [ ! -f "$wrapper_properties" ]; then
+            echo "ERRO: gradle-wrapper.properties não encontrado."
             exit 1
           fi
-
           if [ ! -f "$project_dir/app/build.gradle" ] && [ ! -f "$project_dir/app/build.gradle.kts" ]; then
             echo "ERRO: módulo app não encontrado."
             exit 1
           fi
 
-          chmod +x "$project_dir/gradlew"
+          # O ZIP atual contém gradle-wrapper.properties, mas não inclui gradlew.
+          # Extrai a versão da distribuição e instala o Gradle correspondente.
+          gradle_version="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$wrapper_properties" | head -n 1)"
+          if [ -z "$gradle_version" ]; then
+            echo "ERRO: não foi possível identificar a versão do Gradle no wrapper."
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
+          echo "GRADLE_VERSION=$gradle_version" >> "$GITHUB_ENV"
+          echo "Gradle identificado: $gradle_version"
+
+      - name: Instalar Gradle do projeto
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
 
       - name: Compilar APK Debug
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Validar APK
         shell: bash
         run: |
           set -euo pipefail
           apk="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
           if [ ! -s "$apk" ]; then
             echo "ERRO: APK não foi gerado."
             exit 1
           fi
-
           ls -lh "$apk"
 
       - name: Publicar APK
