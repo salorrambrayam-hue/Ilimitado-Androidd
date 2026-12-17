@@ -1,4 +1,96 @@
 
+name: Build ILIMITADO APK 1.0.3
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ILIMITADO-1.0.3-fonte.zip"
+      - ".github/workflows/build-apk-from-zip.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar arquivos
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Aceitar licenças e instalar ferramentas Android
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Extrair projeto e validar versão
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="ILIMITADO-1.0.3-fonte.zip"
+
+          test -f "$ZIP" || {
+            echo "ERRO: $ZIP não encontrado na raiz do repositório."
+            exit 1
+          }
+
+          mkdir -p projeto
+          unzip -o "$ZIP" -d projeto
+
+          SETTINGS="$(find projeto -type f \( \
+            -name settings.gradle.kts -o \
+            -name settings.gradle \
+          \) -print -quit)"
+
+          test -n "$SETTINGS" || {
+            echo "ERRO: settings.gradle não encontrado dentro do ZIP."
+            exit 1
+          }
+
+          ROOT="$(dirname "$SETTINGS")"
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+
+          BUILD_FILE="$ROOT/app/build.gradle.kts"
+          test -f "$BUILD_FILE" || BUILD_FILE="$ROOT/app/build.gradle"
+
+          test -f "$BUILD_FILE" || {
+            echo "ERRO: arquivo de build do módulo app não encontrado."
+            exit 1
+          }
+
+          grep -q 'versionName = "1.0.3"' "$BUILD_FILE" || {
+            echo "ERRO: versionName diferente de 1.0.3."
+            exit 1
+          }
+
+          grep -q 'versionCode = 12' "$BUILD_FILE" || {
+            echo "ERRO: versionCode diferente de 12."
+            exit 1
+          }
+
+          echo "Projeto ILIMITADO 1.0.3 validado!"
+
       - name: Compilar APK
         shell: bash
         run: |
@@ -14,11 +106,33 @@
             fi
 
             if [ "$attempt" -lt 3 ]; then
-              echo "Falha na compilação. Aguardando antes de tentar novamente..."
+              echo "Falha na compilação."
+              echo "Aguardando antes de tentar novamente..."
               sleep $((30 * attempt))
             fi
           done
 
           echo "ERRO: compilação falhou após 3 tentativas."
           exit 1
+
+      - name: Verificar APK gerado
+        shell: bash
+        run: |
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
+          test -s "$APK" || {
+            echo "ERRO: APK não encontrado ou está vazio."
+            exit 1
+          }
+
+          echo "APK encontrado com sucesso!"
+          ls -lh "$APK"
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-1.0.3-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
           
