@@ -1,10 +1,11 @@
+
 name: Build ILIMITADO APK 1.0.3
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "ILIMITADO-1.0.3-fonte.zip"
+      - "*.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -42,16 +43,24 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Extrair projeto e validar versão
+      - name: Localizar, extrair e validar projeto
         shell: bash
         run: |
           set -euo pipefail
 
           ZIP="ILIMITADO-1.0.3-fonte.zip"
-          test -f "$ZIP" || {
-            echo "ERRO: $ZIP não encontrado na raiz do repositório."
+
+          if [ ! -f "$ZIP" ]; then
+            ZIP="$(find . -maxdepth 1 -type f \
+              -iname '*1.0.3*.zip' -print -quit)"
+          fi
+
+          if [ -z "${ZIP:-}" ] || [ ! -f "$ZIP" ]; then
+            echo "ERRO: nenhum ZIP da versão 1.0.3 encontrado na raiz."
             exit 1
-          }
+          fi
+
+          echo "ZIP selecionado: $ZIP"
 
           mkdir -p projeto
           unzip -o "$ZIP" -d projeto
@@ -61,30 +70,34 @@ jobs:
             -name settings.gradle \
           \) -print -quit)"
 
-          test -n "$SETTINGS" || {
-            echo "ERRO: settings.gradle não encontrado dentro do ZIP."
+          if [ -z "$SETTINGS" ]; then
+            echo "ERRO: settings.gradle não encontrado."
             exit 1
-          }
+          fi
 
           ROOT="$(dirname "$SETTINGS")"
-          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
 
           BUILD_FILE="$ROOT/app/build.gradle.kts"
-          test -f "$BUILD_FILE" || BUILD_FILE="$ROOT/app/build.gradle"
-          test -f "$BUILD_FILE" || {
-            echo "ERRO: arquivo de build do módulo app não encontrado."
+          if [ ! -f "$BUILD_FILE" ]; then
+            BUILD_FILE="$ROOT/app/build.gradle"
+          fi
+
+          if [ ! -f "$BUILD_FILE" ]; then
+            echo "ERRO: build.gradle do módulo app não encontrado."
             exit 1
-          }
+          fi
 
           grep -q 'versionName = "1.0.3"' "$BUILD_FILE" || {
             echo "ERRO: versionName diferente de 1.0.3."
             exit 1
           }
+
           grep -q 'versionCode = 12' "$BUILD_FILE" || {
             echo "ERRO: versionCode diferente de 12."
             exit 1
           }
 
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
           echo "Projeto ILIMITADO 1.0.3 validado!"
 
       - name: Compilar APK
@@ -102,7 +115,8 @@ jobs:
             fi
 
             if [ "$attempt" -lt 3 ]; then
-              echo "Falha na compilação. Aguardando antes de tentar novamente..."
+              echo "Falha na compilação."
+              echo "Aguardando antes de tentar novamente..."
               sleep $((30 * attempt))
             fi
           done
@@ -114,10 +128,12 @@ jobs:
         shell: bash
         run: |
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
           test -s "$APK" || {
             echo "ERRO: APK não encontrado ou está vazio."
             exit 1
           }
+
           echo "APK encontrado com sucesso!"
           ls -lh "$APK"
 
