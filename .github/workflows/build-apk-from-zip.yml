@@ -1,5 +1,4 @@
-
-name: Build ILIMITADO APK 1.0.3
+name: Build ILIMITADO APK 1.0.4
 
 on:
   workflow_dispatch:
@@ -19,13 +18,13 @@ jobs:
       - name: Baixar arquivos
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
@@ -43,20 +42,17 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Localizar, extrair e validar projeto
+      - name: Localizar, extrair e validar projeto 1.0.4
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP="ILIMITADO-1.0.3-fonte.zip"
-
-          if [ ! -f "$ZIP" ]; then
-            ZIP="$(find . -maxdepth 1 -type f \
-              -iname '*1.0.3*.zip' -print -quit)"
-          fi
+          ZIP="$(find . -maxdepth 1 -type f \
+            -iname 'ILIMITADO-1.0.4*.zip' -print -quit)"
 
           if [ -z "${ZIP:-}" ] || [ ! -f "$ZIP" ]; then
-            echo "ERRO: nenhum ZIP da versão 1.0.3 encontrado na raiz."
+            echo "ERRO: nenhum ZIP ILIMITADO 1.0.4 encontrado na raiz."
+            echo "Envie para a raiz do repositório o arquivo ILIMITADO-1.0.4-fonte-corrigida.zip."
             exit 1
           fi
 
@@ -71,7 +67,7 @@ jobs:
           \) -print -quit)"
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERRO: settings.gradle não encontrado."
+            echo "ERRO: settings.gradle(.kts) não encontrado no ZIP."
             exit 1
           fi
 
@@ -83,22 +79,32 @@ jobs:
           fi
 
           if [ ! -f "$BUILD_FILE" ]; then
-            echo "ERRO: build.gradle do módulo app não encontrado."
+            echo "ERRO: arquivo Gradle do módulo app não encontrado."
             exit 1
           fi
 
-          grep -q 'versionName = "1.0.3"' "$BUILD_FILE" || {
-            echo "ERRO: versionName diferente de 1.0.3."
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.4"' "$BUILD_FILE" || {
+            echo "ERRO: versionName não é 1.0.4. Nenhuma versão será alterada automaticamente."
             exit 1
           }
 
-          grep -q 'versionCode = 12' "$BUILD_FILE" || {
-            echo "ERRO: versionCode diferente de 12."
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*13([[:space:]]|$)' "$BUILD_FILE" || {
+            echo "ERRO: versionCode não é 13. Nenhuma versão será alterada automaticamente."
+            exit 1
+          }
+
+          test -s "$ROOT/gradle/wrapper/gradle-wrapper.properties" || {
+            echo "ERRO: gradle-wrapper.properties não encontrado."
+            exit 1
+          }
+
+          grep -q 'gradle-8.11.1-' "$ROOT/gradle/wrapper/gradle-wrapper.properties" || {
+            echo "ERRO: o projeto não está configurado para Gradle 8.11.1."
             exit 1
           }
 
           echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
-          echo "Projeto ILIMITADO 1.0.3 validado!"
+          echo "Projeto ILIMITADO 1.0.4 validado."
 
       - name: Compilar APK
         shell: bash
@@ -109,14 +115,13 @@ jobs:
           for attempt in 1 2 3; do
             echo "Tentativa de compilação $attempt de 3"
 
-            if gradle --no-daemon --stacktrace --info :app:assembleDebug; then
-              echo "APK compilado com sucesso!"
+            if gradle --no-daemon --stacktrace :app:assembleDebug; then
+              echo "APK compilado com sucesso."
               exit 0
             fi
 
             if [ "$attempt" -lt 3 ]; then
-              echo "Falha na compilação."
-              echo "Aguardando antes de tentar novamente..."
+              echo "Falha na compilação. Aguardando antes de tentar novamente..."
               sleep $((30 * attempt))
             fi
           done
@@ -134,14 +139,13 @@ jobs:
             exit 1
           }
 
-          echo "APK encontrado com sucesso!"
+          echo "APK encontrado:"
           ls -lh "$APK"
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.3-APK
+          name: ILIMITADO-1.0.4-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-          
