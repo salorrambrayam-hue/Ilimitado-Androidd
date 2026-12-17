@@ -33,17 +33,17 @@ jobs:
       - name: Preparar Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Instalar ferramentas Android
-        shell: bash
+      - name: Aceitar licenças Android
         run: |
-          set -e
-          sdkmanager --install \
+          set +o pipefail
+          yes | sdkmanager --licenses
+
+      - name: Instalar ferramentas Android
+        run: |
+          sdkmanager \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
-
-      - name: Aceitar licenças Android
-        run: yes | sdkmanager --licenses || true
 
       - name: Extrair projeto
         shell: bash
@@ -59,11 +59,18 @@ jobs:
             -name settings.gradle \
           \) -printf '%h\n' | head -n 1)"
 
-          test -n "$ROOT"
+          if [ -z "$ROOT" ]; then
+            echo "ERRO: arquivo settings.gradle não encontrado."
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
 
-          test -f "$ROOT/app/build.gradle.kts" -o \
-               -f "$ROOT/app/build.gradle"
+          if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
+             [ ! -f "$ROOT/app/build.gradle" ]; then
+            echo "ERRO: arquivo Gradle do módulo app não encontrado."
+            exit 1
+          fi
 
       - name: Gerar Gradle Wrapper
         run: |
