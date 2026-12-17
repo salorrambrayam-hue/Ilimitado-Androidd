@@ -46,13 +46,12 @@ steps:
       set -euo pipefail
 
       ZIP="ILIMITADO-1.0.1-void-safety.zip"
-
       if [ ! -f "$ZIP" ]; then
         ZIP="ilimitado-corrigido.zip"
       fi
 
       if [ ! -f "$ZIP" ]; then
-        echo "ERRO: nenhum ZIP do projeto foi encontrado na raiz."
+        echo "ERRO: ZIP do projeto não encontrado na raiz."
         exit 1
       fi
 
