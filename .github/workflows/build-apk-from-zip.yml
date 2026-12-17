@@ -1,11 +1,11 @@
-name: Build ILIMITADO APK 1.0.1
+
+name: Build ILIMITADO APK 1.0.2
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "ILIMITADO-1.0.1-void-safety.zip"
-      - "ilimitado-corrigido.zip"
+      - "ILIMITADO-1.0.2-fonte.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -47,16 +47,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP="ILIMITADO-1.0.1-void-safety.zip"
-
-          if [ ! -f "$ZIP" ]; then
-            ZIP="ilimitado-corrigido.zip"
-          fi
-
-          if [ ! -f "$ZIP" ]; then
-            echo "ERRO: arquivo ZIP não encontrado na raiz."
+          ZIP="ILIMITADO-1.0.2-fonte.zip"
+          test -f "$ZIP" || {
+            echo "ERRO: ZIP 1.0.2 não encontrado."
             exit 1
-          fi
+          }
 
           mkdir -p projeto
           unzip -o "$ZIP" -d projeto
@@ -66,19 +61,31 @@ jobs:
             -name settings.gradle \
           \) -print -quit)"
 
-          if [ -z "$SETTINGS" ]; then
+          test -n "$SETTINGS" || {
             echo "ERRO: settings.gradle não encontrado."
             exit 1
-          fi
+          }
 
           ROOT="$(dirname "$SETTINGS")"
           echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
 
-          if [ ! -f "$ROOT/app/build.gradle.kts" ] && \
-             [ ! -f "$ROOT/app/build.gradle" ]; then
+          BUILD_FILE="$ROOT/app/build.gradle.kts"
+          test -f "$BUILD_FILE" || BUILD_FILE="$ROOT/app/build.gradle"
+
+          test -f "$BUILD_FILE" || {
             echo "ERRO: módulo app não encontrado."
             exit 1
-          fi
+          }
+
+          grep -q 'versionName = "1.0.2"' "$BUILD_FILE" || {
+            echo "ERRO: versão incorreta."
+            exit 1
+          }
+
+          grep -q 'versionCode = 11' "$BUILD_FILE" || {
+            echo "ERRO: código da versão incorreto."
+            exit 1
+          }
 
       - name: Compilar APK
         run: |
@@ -88,7 +95,8 @@ jobs:
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.1-void-safety-APK
+          name: ILIMITADO-1.0.2-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          
