@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Melhorar Wi-Fi (20)
+name: Build ILIMITADO APK 1.1.2 - DNS separado (21)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 - Melhorar Wi-Fi (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 - DNS separado (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -137,6 +137,7 @@ jobs:
           MAINTENANCE="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
           CACHED_FREEZER="app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt"
           WIFI="app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt"
+          DNS="app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           # Protege contra a regressão que causou o erro de compilação anterior:
@@ -222,6 +223,21 @@ jobs:
           grep -Fq 'R.drawable.ic_wifi_optimization' "$MAIN"
           test -s app/src/main/res/drawable/ic_wifi_optimization.xml
           grep -Fq '<vector' app/src/main/res/drawable/ic_wifi_optimization.xml
+          ! grep -Eq 'private_dns_mode|private_dns_specifier|cloudflare-dns.com' "$WIFI"
+          test -s "$DNS"
+          grep -Fq 'private_dns_specifier $CLOUDFLARE_HOST' "$DNS"
+          grep -Fq 'settings put global private_dns_mode hostname' "$DNS"
+          grep -Fq 'settings delete global private_dns_specifier' "$DNS"
+          grep -Fq 'settings put global private_dns_mode opportunistic' "$DNS"
+          grep -Fq 'modeValue.isNullOrBlank()' "$DNS"
+          grep -Fq 'PrivateDnsManager.apply(applicationContext, mode)' "$MAIN"
+          grep -Fq 'privateDnsPanel()' "$MAIN"
+          grep -Fq 'c.addView(privateDnsPanel()' "$MAIN"
+          grep -Fq 'DNS privado' "$MAIN"
+          grep -Fq 'Automático do celular' "$MAIN"
+          grep -Fq 'R.drawable.ic_dns' "$MAIN"
+          test -s app/src/main/res/drawable/ic_dns.xml
+          grep -Fq '<vector' app/src/main/res/drawable/ic_dns.xml
           ! grep -Fq 'one.one.one.one' "$WIFI"
           test -s "$TOUCH"
           grep -Fq 'Spec("secure", "long_press_timeout", "150", "350")' "$TOUCH"
@@ -298,7 +314,7 @@ jobs:
           ! grep -R -Fq 'sm fstrim' app/src/main
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (quatro comandos fixos para ativar e desativar, sem backup nem DNS), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
+          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (quatro comandos fixos para ativar e desativar), DNS privado separado (Cloudflare/automático), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
 
       - name: Verificar compilação Kotlin do Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
