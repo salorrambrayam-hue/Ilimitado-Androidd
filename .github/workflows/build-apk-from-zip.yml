@@ -242,6 +242,46 @@ jobs:
           echo "Configuração AndroidX aplicada:"
           grep -n '^android.useAndroidX=' "$PROPERTIES_FILE"
 
+      - name: Configurar repositório JitPack para dependência SPAKE2 do ADB
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          INIT_SCRIPT="$RUNNER_TEMP/ilimitado-jitpack.init.gradle"
+          cat > "$INIT_SCRIPT" <<'GRADLE'
+          import org.gradle.api.initialization.resolve.RepositoriesMode
+
+          // A biblioteca Kadb depende de com.github.Flyfish233:spake2-java:1.1.1,
+          // artefato publicado no JitPack, não no Google Maven ou Maven Central.
+          gradle.settingsEvaluated { settings ->
+              def settingsRepositories = settings.dependencyResolutionManagement.repositories
+              if (settingsRepositories.findByName("ILIMITADO_JitPack") == null) {
+                  settingsRepositories.maven {
+                      name = "ILIMITADO_JitPack"
+                      url = uri("https://jitpack.io")
+                  }
+              }
+
+              def repositoryMode = settings.dependencyResolutionManagement.repositoriesMode.get()
+              if (repositoryMode == RepositoriesMode.PREFER_PROJECT) {
+                  // Nesse modo, os repositórios declarados nos módulos prevalecem.
+                  // Adiciona JitPack também aos projetos, sem interferir no modo FAIL_ON_PROJECT_REPOS.
+                  gradle.beforeProject { project ->
+                      if (project.repositories.findByName("ILIMITADO_JitPack") == null) {
+                          project.repositories.maven {
+                              name = "ILIMITADO_JitPack"
+                              url = uri("https://jitpack.io")
+                          }
+                      }
+                  }
+              }
+          }
+          GRADLE
+
+          test -s "$INIT_SCRIPT"
+          echo "Repositório JitPack configurado para resolução de dependências do projeto."
+          echo "Init script: $INIT_SCRIPT"
+
       - name: Verificar Java e Gradle
         shell: bash
         run: |
@@ -255,7 +295,17 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR"
 
-          gradle --no-daemon --stacktrace --console=plain :app:assembleDebug
+          INIT_SCRIPT="$RUNNER_TEMP/ilimitado-jitpack.init.gradle"
+          if [ ! -s "$INIT_SCRIPT" ]; then
+            echo "::error::Init script do JitPack não foi criado. Não é possível resolver a dependência SPAKE2 usada pelo Kadb."
+            exit 1
+          fi
+
+          # Atualiza os metadados das dependências para não reutilizar o resultado
+          # negativo armazenado durante a execução anterior.
+          gradle --no-daemon --refresh-dependencies --stacktrace --console=plain \
+            -I "$INIT_SCRIPT" \
+            :app:assembleDebug
 
       - name: Verificar e preparar APK
         shell: bash
