@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Liquid Glass e Sobre o Criador (32)
+name: Build ILIMITADO APK 1.1.2 - Liquid Glass com alto contraste (33)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — Liquid Glass e Sobre o Criador (Android 13-16), pacote 32
+    name: Compilar ILIMITADO 1.1.2 — Liquid Glass com alto contraste (Android 13-16), pacote 33
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -157,6 +157,10 @@ jobs:
           grep -Fq 'val cachedFreezerStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
           grep -Fq 'background = liquidGlassNavBackground()' "$MAIN"
           grep -Fq 'private fun tabGlassBackground(selected: Boolean)' "$MAIN"
+          grep -Fq '#F52B263B' "$MAIN"
+          grep -Fq '#F23A334C' "$MAIN"
+          grep -Fq '#FF65469A' "$MAIN"
+          grep -Fq 'alpha = 1f' "$MAIN"
           grep -Fq 'c.addView(creatorShortcutView(), lp(top = dp(14)))' "$MAIN"
           python3 - "$MAIN" <<'PY_ORDER'
           from pathlib import Path
