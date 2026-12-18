@@ -4,9 +4,11 @@ on:
 workflow_dispatch:
 push:
 paths:
-- "ILIMITADO-1.0.8-corrigido-sem-brevent.zip"
-- ".zip"
-- "**/.zip"
+- "ILIMITADO-1.0.8-fonte-melhorada.zip"
+- "ILIMITADO-1.0.7-fonte-melhorada.zip"
+- "ILIMITADO-fonte-atual.zip"
+- "ilimitado-corrigido.zip"
+- "ilimitado-corrigido(2).zip"
 - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -18,9 +20,9 @@ cancel-in-progress: true
 
 jobs:
 build:
-name: Compilar ILIMITADO 1.0.8
+name: Compilar APK Debug
 runs-on: ubuntu-latest
-timeout-minutes: 50
+timeout-minutes: 45
 
 steps:
   - name: Baixar repositório
@@ -35,7 +37,7 @@ steps:
   - name: Configurar Android SDK
     uses: android-actions/setup-android@v4
 
-  - name: Instalar ferramentas Android
+  - name: Aceitar licenças e instalar SDK 36
     shell: bash
     run: |
       set -euo pipefail
@@ -48,39 +50,52 @@ steps:
         "platforms;android-36" \
         "build-tools;36.0.0"
 
-  - name: Encontrar e extrair a fonte atual
+  - name: Encontrar, extrair e validar código-fonte
     id: source
     shell: bash
     run: |
       set -euo pipefail
 
-      ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.0.8-corrigido-sem-brevent.zip"
+      ZIP_FILE=""
 
-      if [ ! -f "$ZIP_FILE" ]; then
-        echo "::error::Fonte atual 1.0.8 não encontrada na raiz."
-        find "$GITHUB_WORKSPACE" -type f -iname '*.zip' -print
+      for candidate in \
+        "ILIMITADO-1.0.8-fonte-melhorada.zip" \
+        "ILIMITADO-fonte-atual.zip" \
+        "ilimitado-corrigido(2).zip" \
+        "ilimitado-corrigido.zip" \
+        "ILIMITADO-1.0.7-fonte-melhorada.zip"
+      do
+        if [ -f "$GITHUB_WORKSPACE/$candidate" ]; then
+          ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
+          break
+        fi
+      done
+
+      if [ -z "$ZIP_FILE" ]; then
+        echo "::error::Nenhum ZIP de projeto reconhecido foi encontrado."
         exit 1
       fi
 
-      echo "Fonte selecionada: $ZIP_FILE"
+      echo "ZIP selecionado: $ZIP_FILE"
 
       unzip -t "$ZIP_FILE"
 
       SOURCE_DIR="$GITHUB_WORKSPACE/source"
       rm -rf "$SOURCE_DIR"
       mkdir -p "$SOURCE_DIR"
+
       unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
       mapfile -t SETTINGS_FILES < <(
         find "$SOURCE_DIR" -type f \
           \( -name settings.gradle -o -name settings.gradle.kts \) \
-          -not -path '*/.gradle/*' \
-          -not -path '*/build/*' \
+          -not -path "*/.gradle/*" \
+          -not -path "*/build/*" \
           -print
       )
 
       if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
-        echo "::error::Estrutura Gradle inválida: esperado um settings.gradle."
+        echo "::error::Esperado exatamente um settings.gradle(.kts)."
         printf '%s\n' "${SETTINGS_FILES[@]:-nenhum}"
         exit 1
       fi
@@ -88,6 +103,7 @@ steps:
       PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
 
       BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
+
       if [ ! -f "$BUILD_FILE" ]; then
         BUILD_FILE="$PROJECT_DIR/app/build.gradle"
       fi
@@ -97,37 +113,38 @@ steps:
         exit 1
       fi
 
-      grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE" || {
-        echo "::error::A versão do projeto não é 1.0.8."
+      if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE"; then
+        echo "::error::O projeto não é da versão 1.0.8."
         exit 1
-      }
+      fi
 
-      grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE" || {
+      if ! grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE"; then
         echo "::error::O versionCode não é 17."
         exit 1
-      }
+      fi
 
-      WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+      WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
-      if [ ! -f "$WRAPPER" ]; then
+      if [ ! -f "$WRAPPER_PROPERTIES" ]; then
         echo "::error::Gradle Wrapper não encontrado."
         exit 1
       fi
 
       GRADLE_VERSION="$(sed -nE \
         's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
-        "$WRAPPER" | head -n 1)"
+        "$WRAPPER_PROPERTIES" | head -n 1)"
 
       if [ -z "$GRADLE_VERSION" ]; then
-        echo "::error::Não foi possível detectar o Gradle."
+        echo "::error::Não foi possível identificar a versão do Gradle."
+        cat "$WRAPPER_PROPERTIES"
         exit 1
       fi
 
       echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
       echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
-      echo "Fonte ILIMITADO 1.0.8 validada."
-      echo "Gradle detectado: $GRADLE_VERSION"
+      echo "Projeto ILIMITADO 1.0.8 validado!"
+      echo "Gradle: $GRADLE_VERSION"
 
   - name: Configurar Gradle
     uses: gradle/actions/setup-gradle@v4
@@ -135,14 +152,14 @@ steps:
       gradle-version: ${{ steps.source.outputs.gradle_version }}
       cache-disabled: true
 
-  - name: Compilar APK
+  - name: Compilar APK Debug
     shell: bash
     run: |
       set -uo pipefail
       cd "$PROJECT_DIR"
 
       for attempt in 1 2 3; do
-        echo "Tentativa $attempt de 3"
+        echo "Tentativa de compilação $attempt de 3"
 
         if gradle \
           --no-daemon \
@@ -151,17 +168,17 @@ steps:
           --no-configuration-cache \
           --refresh-dependencies \
           :app:assembleDebug; then
-          echo "Compilação concluída."
+          echo "Compilação concluída com sucesso!"
           exit 0
         fi
 
         if [ "$attempt" -lt 3 ]; then
-          echo "Falha. Nova tentativa em 20 segundos."
-          sleep 20
+          echo "Falha na compilação. Aguardando 15 segundos..."
+          sleep 15
         fi
       done
 
-      echo "::error::Falha após três tentativas."
+      echo "::error::A compilação falhou após três tentativas."
       exit 1
 
   - name: Verificar APK
@@ -182,10 +199,10 @@ steps:
       ls -lh "$APK_PATH"
       sha256sum "$APK_PATH"
 
-  - name: Publicar APK
+  - name: Publicar APK para download
     uses: actions/upload-artifact@v4
     with:
-      name: ILIMITADO-1.0.8-APK
+      name: ILIMITADO-1.0.8-debug
       path: ${{ env.APK_PATH }}
       if-no-files-found: error
       retention-days: 14
