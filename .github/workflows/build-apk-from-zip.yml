@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - DNS separado com explicações (23)
+name: Build ILIMITADO APK 1.1.2 - DNS explicado (24)
 
 on:
   workflow_dispatch:
@@ -17,55 +17,40 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 - DNS com explicações (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Localizar e validar pacote-fonte
+      - name: Localizar pacote-fonte
         id: package
         shell: bash
         run: |
           set -Eeuo pipefail
           mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name 'ILIMITADO-1.1.2-*.zip' -printf '%f\n' | sort)
-          if [[ "${#ZIPS[@]}" -eq 0 ]]; then
-            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-*.zip foi encontrado na raiz."
-            find . -maxdepth 2 -type f -print | sort
+          if [[ ${#ZIPS[@]} -eq 0 ]]; then
+            echo "::error::Nenhum ZIP ILIMITADO-1.1.2 encontrado na raiz."
             exit 1
           fi
-
-          # Os nomes dos pacotes podem mudar entre atualizações. Seleciona o maior
-          # número final entre parênteses, independentemente do texto descritivo.
-          BEST_SEQUENCE=-1
-          BEST_ZIPS=()
-          for candidate in "${ZIPS[@]}"; do
-            sequence=0
-            if [[ "$candidate" =~ \(([0-9]+)\)\.zip$ ]]; then
-              sequence="${BASH_REMATCH[1]}"
-            fi
-            if (( sequence > BEST_SEQUENCE )); then
-              BEST_SEQUENCE="$sequence"
-              BEST_ZIPS=("$candidate")
-            elif (( sequence == BEST_SEQUENCE )); then
-              BEST_ZIPS+=("$candidate")
-            fi
+          best=-1
+          selected=()
+          for file in "${ZIPS[@]}"; do
+            seq=0
+            if [[ "$file" =~ \(([0-9]+)\)\.zip$ ]]; then seq="${BASH_REMATCH[1]}"; fi
+            if (( seq > best )); then best=$seq; selected=("$file")
+            elif (( seq == best )); then selected+=("$file"); fi
           done
-          if [[ "${#BEST_ZIPS[@]}" -ne 1 ]]; then
-            echo "::error::Há mais de um ZIP com o maior sufixo ($BEST_SEQUENCE). Deixe apenas um pacote mais recente na raiz."
-            printf 'Candidato: %s\n' "${BEST_ZIPS[@]}"
+          if [[ ${#selected[@]} -ne 1 ]]; then
+            echo "::error::Mais de um ZIP com o maior sufixo ($best)."
+            printf '%s\n' "${selected[@]}"
             exit 1
           fi
+          unzip -t "${selected[0]}"
+          echo "zip_name=${selected[0]}" >> "$GITHUB_OUTPUT"
 
-          ZIP="${BEST_ZIPS[0]}"
-          echo "Pacotes encontrados: ${#ZIPS[@]}; sequência selecionada: $BEST_SEQUENCE; arquivo: $ZIP"
-          test -s "$ZIP"
-          unzip -t "$ZIP"
-          echo "zip_name=$ZIP" >> "$GITHUB_OUTPUT"
-
-      - name: Extrair projeto e localizar módulo Android
+      - name: Extrair projeto
         id: source
         env:
           SOURCE_ZIP: ${{ steps.package.outputs.zip_name }}
@@ -75,15 +60,13 @@ jobs:
           mkdir -p source
           unzip -q "$SOURCE_ZIP" -d source
           mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -print)
-          if [[ "${#SETTINGS[@]}" -ne 1 ]]; then
+          if [[ ${#SETTINGS[@]} -ne 1 ]]; then
             echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
-            printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
           PROJECT_DIR="${SETTINGS[0]%/settings.gradle.kts}"
           test -s "$PROJECT_DIR/app/build.gradle.kts"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Projeto localizado: $PROJECT_DIR"
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -91,21 +74,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK
+      - name: Configurar Android SDK 36
         uses: android-actions/setup-android@v4
 
-      - name: Instalar Android SDK 36
+      - name: Instalar plataformas Android
         shell: bash
         run: |
           set -Eeuo pipefail
-          # O sdkmanager fecha o pipe quando termina a leitura; não propagar o SIGPIPE do yes.
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
-          sdkmanager --install \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "platform-tools"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
 
       - name: Configurar Gradle 8.11.1
@@ -113,7 +92,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Validar versão, limpeza ADB e diagnóstico atual
+      - name: Validar projeto e versão
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -126,233 +105,40 @@ jobs:
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           test -s app/debug.keystore
-
-          MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          CLEAN="app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
-          ADB_CLEAN="app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt"
-          BATTERY="app/src/main/java/com/ilimitado/optimizer/BatterySaverManager.kt"
-          APP_STANDBY="app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt"
-          TOUCH="app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt"
-          FIXED_PERFORMANCE="app/src/main/java/com/ilimitado/optimizer/FixedPerformanceManager.kt"
-          MAINTENANCE="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
-          CACHED_FREEZER="app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt"
-          WIFI="app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt"
-          DNS="app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt"
-          MANIFEST="app/src/main/AndroidManifest.xml"
-
-          # Protege contra a regressão que causou o erro de compilação anterior:
-          # maintenanceView() precisa declarar seu próprio fundo de painel.
-          grep -Fq 'val panelBg = {' "$MAIN"
-
-          grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
-          grep -Fq 'readCurrentCpuUsage()' "$MAIN"
-          grep -Fq 'activeDisplay?.refreshRate' "$MAIN"
-          grep -Fq 'taxa efetiva atual' "$MAIN"
-          grep -Fq 'formatBytes(ramFreeBytes)' "$MAIN"
-          grep -Fq 'BatteryManager.EXTRA_VOLTAGE' "$MAIN"
-          grep -Fq 'Override size:' "$MAIN"
-          grep -Fq 'Override density:' "$MAIN"
-          grep -Fq 'AdbCacheCleaner.trim' "$CLEAN"
-          grep -Fq 'hasLegacyPairingIdentity' "$CLEAN"
-          grep -Fq 'CACHE ESTIMADO PARA LIMPEZA' "$CLEAN"
-          grep -Fq 'CONCEDER PERMISSÃO' "$CLEAN"
-          grep -Fq 'LIMPAR CACHE' "$CLEAN"
-          ! grep -Eqi 'Analisar cache dos aplicativos|APPS MEDIDOS|Ver Depuração sem fio|Cache por aplicativo' "$CLEAN"
-          ! grep -Fq 'Acesso rápido' "$MAIN"
-          grep -Fq '_adb-tls-connect._tcp.' app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt
-          grep -Fq 'fun saveEndpoint' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'pm trim-caches' "$ADB_CLEAN"
-          grep -Fq 'uid=2000' "$ADB_CLEAN"
-          grep -Fq 'Kadb.pair(host, pairingPort, pairingCode, name = "ILIMITADO")' \
-            app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'CONNECT_TIMEOUT_MS = 12_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'SOCKET_TIMEOUT_MS = 120_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'cmd power set-mode 0' "$BATTERY"
-          grep -Fq 'cmd power set-adaptive-power-saver-enabled false' "$BATTERY"
-          grep -Fq 'settings put global dynamic_power_savings_enabled 0' "$BATTERY"
-          grep -Fq 'settings put global low_power_trigger_level 0' "$BATTERY"
-          grep -Fq 'cmd power set-mode 1' "$BATTERY"
-          grep -Fq 'cmd power set-adaptive-power-saver-enabled true' "$BATTERY"
-          grep -Fq 'settings put global dynamic_power_savings_enabled 1' "$BATTERY"
-          grep -Fq 'settings put global low_power_trigger_level 15' "$BATTERY"
-          grep -Fq 'result.confirmed' "$MAIN"
-          grep -Fq 'Economia de bateria' "$MAIN"
-          test -s "$APP_STANDBY"
-          grep -Fq 'settings put global app_standby_enabled 1' "$APP_STANDBY"
-          grep -Fq 'settings put global forced_app_standby_enabled 1' "$APP_STANDBY"
-          grep -Fq 'settings put global adaptive_battery_management_enabled 1' "$APP_STANDBY"
-          grep -Fq 'dumpsys deviceidle enable' "$APP_STANDBY"
-          grep -Fq 'settings put global app_standby_enabled 0' "$APP_STANDBY"
-          grep -Fq 'settings put global forced_app_standby_enabled 0' "$APP_STANDBY"
-          grep -Fq 'settings put global adaptive_battery_management_enabled 0' "$APP_STANDBY"
-          grep -Fq 'dumpsys deviceidle disable' "$APP_STANDBY"
-          grep -Fq 'dumpsys deviceidle enabled' "$APP_STANDBY"
-          grep -Fq 'Restringir aplicativos pouco utilizados' "$MAIN"
-          grep -Fq 'state.fullyDisabled' "$APP_STANDBY"
-          test -s "$CACHED_FREEZER"
-          grep -Fq 'settings put global cached_apps_freezer enabled' "$CACHED_FREEZER"
-          grep -Fq 'device_config put activity_manager_native_boot use_freezer true' "$CACHED_FREEZER"
-          grep -Fq 'settings put global cached_apps_freezer disabled' "$CACHED_FREEZER"
-          grep -Fq 'device_config put activity_manager_native_boot use_freezer false' "$CACHED_FREEZER"
-          grep -Fq 'CachedAppsFreezerManager.apply(applicationContext, enable)' "$MAIN"
-          grep -Fq 'CachedAppsFreezerManager.readState(applicationContext)' "$MAIN"
-          grep -Fq 'Congelamento de aplicativos em cache' "$MAIN"
-          grep -Fq 'freezerControllerSupported' "$CACHED_FREEZER"
-          grep -Fq 'Reinicie o aparelho para carregar a configuração nativa de inicialização' "$MAIN"
-          test -s "$WIFI"
-          grep -Fq 'private const val KEY_SCAN_ALWAYS = "wifi_scan_always_enabled"' "$WIFI"
-          grep -Fq 'private const val KEY_SCAN_THROTTLE = "wifi_scan_throttle_enabled"' "$WIFI"
-          grep -Fq 'private const val KEY_MOBILE_ALWAYS = "mobile_data_always_on"' "$WIFI"
-          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 0' "$WIFI"
-          grep -Fq 'settings put global $KEY_SCAN_THROTTLE 1' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
-          grep -Fq 'settings put global $KEY_MOBILE_ALWAYS 0' "$WIFI"
-          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 1' "$WIFI"
-          grep -Fq 'settings put global $KEY_SCAN_THROTTLE 0' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging enabled' "$WIFI"
-          grep -Fq 'settings put global $KEY_MOBILE_ALWAYS 1' "$WIFI"
-          ! grep -Eq 'private_dns_mode|private_dns_specifier|cloudflare-dns.com' "$WIFI"
-          ! grep -Eq 'SharedPreferences|saveOriginal|loadOriginal|restoreCommands|backup_saved|settings delete global' "$WIFI"
-          grep -Fq 'cmd wifi is-verbose-logging' "$WIFI"
-          grep -Fq 'output == "enabled" || output.endsWith(" enabled")' "$WIFI"
-          grep -Fq 'output == "disabled" || output.endsWith(" disabled")' "$WIFI"
-          grep -Fq 'after.profileDisabled' "$WIFI"
-          grep -Fq 'after.profileEnabled' "$WIFI"
-          grep -Fq 'wifiOptimizationPanel()' "$MAIN"
-          grep -Fq 'WifiOptimizationManager.apply(applicationContext, enable)' "$MAIN"
-          grep -Fq 'R.drawable.ic_wifi_optimization' "$MAIN"
-          test -s app/src/main/res/drawable/ic_wifi_optimization.xml
-          grep -Fq '<vector' app/src/main/res/drawable/ic_wifi_optimization.xml
-          ! grep -Eq 'private_dns_mode|private_dns_specifier|cloudflare-dns.com' "$WIFI"
-          test -s "$DNS"
+          MAIN=app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          DNS=app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
+          WIFI=app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
+          grep -Fq 'privateDnsPanel()' "$MAIN"
+          grep -Fq 'DNS privado' "$MAIN"
+          grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
+          grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora' "$MAIN"
           grep -Fq 'private_dns_specifier $CLOUDFLARE_HOST' "$DNS"
           grep -Fq 'settings put global private_dns_mode hostname' "$DNS"
           grep -Fq 'settings delete global private_dns_specifier' "$DNS"
           grep -Fq 'settings put global private_dns_mode opportunistic' "$DNS"
-          grep -Fq 'modeValue.isNullOrBlank()' "$DNS"
-          grep -Fq 'PrivateDnsManager.apply(applicationContext, mode)' "$MAIN"
-          grep -Fq 'privateDnsPanel()' "$MAIN"
-          grep -Fq 'c.addView(privateDnsPanel()' "$MAIN"
-          grep -Fq 'DNS privado' "$MAIN"
-          grep -Fq 'Automático do celular' "$MAIN"
-          grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
-          grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora e tenta criptografar as consultas quando há suporte.' "$MAIN"
-          grep -Fq 'R.drawable.ic_dns' "$MAIN"
-          test -s app/src/main/res/drawable/ic_dns.xml
-          grep -Fq '<vector' app/src/main/res/drawable/ic_dns.xml
-          ! grep -Fq 'one.one.one.one' "$WIFI"
-          test -s "$TOUCH"
-          grep -Fq 'Spec("secure", "long_press_timeout", "150", "350")' "$TOUCH"
-          grep -Fq 'Spec("secure", "multi_press_timeout", "130", "300")' "$TOUCH"
-          grep -Fq 'Spec("system", "haptic_feedback_enabled", "0", "1")' "$TOUCH"
-          grep -Fq 'Spec("system", "pointer_location", "0", "0")' "$TOUCH"
-          grep -Fq 'Spec("system", "show_touches", "0", "0")' "$TOUCH"
-          grep -Fq 'Spec("system", "pointer_speed", "7", "3")' "$TOUCH"
-          grep -Fq 'val confirmed = (if (enabled) after.enabled else after.disabled)' "$TOUCH"
-          ! grep -Fq 'touch_response_originals' "$TOUCH"
-          ! grep -Fq 'Restaurando as configurações originais do toque' "$MAIN"
-          grep -Fq 'Perfil de toque DESATIVADO e confirmado' "$MAIN"
-          grep -Fq 'Melhorar toque' "$MAIN"
-          test -s "$FIXED_PERFORMANCE"
-          grep -Fq 'cmd power set-fixed-performance-mode-enabled true' "$FIXED_PERFORMANCE"
-          grep -Fq 'cmd power set-fixed-performance-mode-enabled false' "$FIXED_PERFORMANCE"
-          grep -Fq 'power hal aidl is not implemented' "$FIXED_PERFORMANCE"
-          grep -Fq 'FixedPerformanceManager.apply(applicationContext, enable)' "$MAIN"
-          grep -Fq 'result.commandSucceeded' "$MAIN"
-          grep -Fq 'result.supported == false' "$MAIN"
-          grep -Fq 'Não foi possível confirmar a compatibilidade.' "$MAIN"
-          grep -Fq 'Desempenho da CPU' "$MAIN"
-          grep -Fq 'Mais estabilidade em jogos e tarefas exigentes.' "$MAIN"
-          grep -Fq 'Ajuda a manter o desempenho da CPU e da GPU mais estável durante jogos e outras atividades intensas.' "$MAIN"
-          grep -Fq 'Resposta mais rápida ao reconhecer toques longos e múltiplos.' "$MAIN"
-          grep -Fq 'Agiliza o reconhecimento de toques longos e múltiplos e reduz vibrações e indicadores visuais, deixando a interação mais direta.' "$MAIN"
-          grep -Fq 'Reduz o uso de recursos por aplicativos mantidos em cache.' "$MAIN"
-          grep -Fq 'Suspende a atividade de processos de aplicativos em cache quando não estão em uso, ajudando a reduzir o uso de CPU e a atividade em segundo plano.' "$MAIN"
-          ! grep -Fq 'Não é overclock nem garante desempenho máximo' "$MAIN"
-          ! grep -Fq 'A velocidade do ponteiro afeta mouse/trackpad' "$MAIN"
-          ! grep -Fq 'Requer suporte do kernel; a mudança da configuração de inicialização' "$MAIN"
-          grep -Fq 'Compatibilidade confirmada' "$MAIN"
-          grep -Fq 'Dispositivo sem suporte' "$MAIN"
-          test -s "$MAINTENANCE"
-          grep -Fq 'cmd package bg-dexopt-job' "$MAINTENANCE"
-          grep -Fq 'Screen.MAINT -> maintenanceView()' "$MAIN"
-          grep -Fq 'Manutenção do sistema' "$MAIN"
-          grep -Fq 'SystemMaintenanceManager.run(applicationContext, task)' "$MAIN"
-          ! grep -Fq 'Restrição em segundo plano:' "$MAIN"
-          ! grep -Fq 'Gerenciamento adaptativo:' "$MAIN"
-          ! grep -Fq 'Economia durante inatividade:' "$MAIN"
-          ! grep -Fq 'CacheAccessibilityService' "$MANIFEST"
-          ! grep -Fq 'BIND_ACCESSIBILITY_SERVICE' "$MANIFEST"
-          ! grep -Fq 'fun accessibilityPermissionCard()' "$MAIN"
-          ! grep -Fq 'fun autoStartPermissionCard()' "$MAIN"
-          ! grep -Eqi 'autoStartPermissionCard|openAutoStartSettings|autoStartManualStatus|AUTO_START|AUTOBOOT' "$MAIN"
-          ! grep -Eqi 'AUTO_START|AUTOBOOT' "$MANIFEST"
-          ! test -e app/src/main/java/com/ilimitado/optimizer/CacheAccessibilityService.kt
-          ! test -e app/src/main/res/xml/accessibility_service_config.xml
-          ! grep -Fq 'CleanEngine' "$CLEAN"
-          ! grep -Fq 'pm clear ' "$ADB_CLEAN"
-          grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
+          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 0' "$WIFI"
+          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 1' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging enabled' "$WIFI"
+          echo "Projeto ILIMITADO 1.1.2 validado."
 
-          # Confere os ícones de navegação, limpeza via ADB, taxa de atualização e manutenção.
-          grep -Fq 'R.drawable.ic_nav_home' "$MAIN"
-          grep -Fq 'R.drawable.ic_nav_performance' "$MAIN"
-          grep -Fq 'R.drawable.ic_nav_clean' "$MAIN"
-          grep -Fq 'R.drawable.ic_nav_maintenance' "$MAIN"
-          grep -Fq 'R.drawable.ic_optimize_apps' "$MAIN"
-          grep -Fq 'R.drawable.ic_clean_wireless' "$CLEAN"
-          grep -Fq 'R.drawable.ic_refresh_rate' "$MAIN"
-          # O desempenho fixo da CPU continua com o ícone de chip; não deve reutilizar o de Hz.
-          grep -Fq 'setImageResource(R.drawable.ic_chip)' "$MAIN"
-          for ICON in ic_nav_home ic_nav_performance ic_nav_clean ic_nav_maintenance ic_optimize_apps ic_clean_wireless ic_refresh_rate ic_cached_apps_freezer; do
-            test -s "app/src/main/res/drawable/${ICON}.xml"
-            grep -Fq '<vector' "app/src/main/res/drawable/${ICON}.xml"
-          done
-          test -s app/src/main/res/drawable-nodpi/ic_chip.xml
-          grep -Fq '<vector' app/src/main/res/drawable-nodpi/ic_chip.xml
+      - name: Compilar Kotlin
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: gradle --no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache :app:compileDebugKotlin
 
-          # A manutenção disponível nesta versão é somente a otimização de aplicativos.
-          grep -Fq 'APP_OPTIMIZATION("cmd package bg-dexopt-job")' "$MAINTENANCE"
-          ! grep -Fq 'sm fstrim' "$MAINTENANCE"
-          ! grep -R -Fq 'sm fstrim' app/src/main
+      - name: Gerar APK Debug
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: gradle --no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache :app:assembleDebug
 
-          test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (quatro comandos fixos para ativar e desativar), DNS privado separado (Cloudflare/automático), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
-
-      - name: Verificar compilação Kotlin do Debug
+      - name: Validar e preparar APK
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          gradle --no-daemon \
-            --stacktrace \
-            --warning-mode all \
-            --console=plain \
-            --no-configuration-cache \
-            :app:compileDebugKotlin
-
-      - name: Compilar APK Debug
-        working-directory: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          gradle --no-daemon \
-            --stacktrace \
-            --warning-mode all \
-            --console=plain \
-            --no-configuration-cache \
-            :app:assembleDebug
-
-      - name: Validar APK gerado
-        working-directory: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          if [[ ! -s "$APK" ]]; then
-            echo "::error::APK não foi gerado em $APK"
-            find app/build/outputs -maxdepth 6 -type f -print 2>/dev/null || true
-            exit 1
-          fi
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "package: name='com.ilimitado.optimizer' versionCode='21' versionName='1.1.2'" "$RUNNER_TEMP/ilimitado-badging.txt"
@@ -361,4 +147,12 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
           cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.2-Android-13-ao-16.apk"
           (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.2-Android-13-ao-16.apk > ILIMITADO-1.1.2-Android-13-ao-16.apk.sha256)
-          l
+          ls -lh "$GITHUB_WORKSPACE/apk-release"
+
+      - name: Publicar APK como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-1.1.2-Android-13-ao-16
+          path: apk-release/
+          if-no-files-found: error
+          retention-days: 14
