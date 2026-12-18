@@ -1,7 +1,3 @@
-Arquivo: ".github/workflows/build-apk-from-zip.yml"
-
-Apague tudo e cole somente este conteúdo:
-
 name: Build ILIMITADO APK 1.0.8 - Performance
 
 on:
