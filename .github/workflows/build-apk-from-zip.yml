@@ -158,17 +158,17 @@ jobs:
           grep -Fq 'Restringir aplicativos pouco utilizados' "$MAIN"
           grep -Fq 'state.fullyDisabled' "$APP_STANDBY"
           test -s "$TOUCH"
-          grep -Fq 'long_press_timeout' "$TOUCH"
-          grep -Fq 'multi_press_timeout' "$TOUCH"
-          grep -Fq 'haptic_feedback_enabled' "$TOUCH"
-          grep -Fq 'pointer_location' "$TOUCH"
-          grep -Fq 'show_touches' "$TOUCH"
-          grep -Fq 'touch_response_originals' "$TOUCH"
-          grep -Fq 'current != spec.target' "$TOUCH"
-          ! grep -Fq 'pointer_speed' "$TOUCH"
+          grep -Fq 'Spec("secure", "long_press_timeout", "150", "350")' "$TOUCH"
+          grep -Fq 'Spec("secure", "multi_press_timeout", "130", "300")' "$TOUCH"
+          grep -Fq 'Spec("system", "haptic_feedback_enabled", "0", "1")' "$TOUCH"
+          grep -Fq 'Spec("system", "pointer_location", "0", "1")' "$TOUCH"
+          grep -Fq 'Spec("system", "show_touches", "0", "1")' "$TOUCH"
+          grep -Fq 'Spec("system", "pointer_speed", "7", "3")' "$TOUCH"
+          grep -Fq 'val confirmed = (if (enabled) after.enabled else after.disabled)' "$TOUCH"
+          ! grep -Fq 'touch_response_originals' "$TOUCH"
+          ! grep -Fq 'Restaurando as configurações originais do toque' "$MAIN"
+          grep -Fq 'Perfil de toque DESATIVADO e confirmado' "$MAIN"
           grep -Fq 'Melhorar toque' "$MAIN"
-          grep -Fq 'Restaurando as configurações originais do toque' "$MAIN"
-          grep -Fq 'Ajusta o tempo de reconhecimento' "$MAIN"
           ! grep -Fq 'Restrição em segundo plano:' "$MAIN"
           ! grep -Fq 'Gerenciamento adaptativo:' "$MAIN"
           ! grep -Fq 'Economia durante inatividade:' "$MAIN"
@@ -185,7 +185,7 @@ jobs:
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; economia de bateria, restrição de apps, melhoria de toque com restauração, limpeza ADB e diagnóstico conferidos."
+          echo "Versão preservada; economia de bateria, restrição de apps, perfis fixos de toque, limpeza ADB e diagnóstico conferidos."
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
