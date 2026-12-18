@@ -1,11 +1,11 @@
-name: Build ILIMITADO APK 1.1.2 - Permissões e Diagnóstico
+name: Build ILIMITADO APK 1.1.2 - ADB e Diagnóstico
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-central-permissoes-diagnostico.zip"
+      - "ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 para Android 13–16
+    name: Compilar ILIMITADO 1.1.2 para Android 13-16
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP="ILIMITADO-1.1.2-central-permissoes-diagnostico.zip"
+          ZIP="ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip"
           if [[ ! -s "$ZIP" ]]; then
             echo "::error::Arquivo $ZIP não encontrado na raiz do repositório."
             find . -maxdepth 2 -type f -print | sort
@@ -43,14 +43,14 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p source
-          unzip -q "ILIMITADO-1.1.2-central-permissoes-diagnostico.zip" -d source
-          SETTINGS="$(find source -type f -name settings.gradle.kts -print -quit)"
-          if [[ -z "$SETTINGS" ]]; then
-            echo "::error::settings.gradle.kts não encontrado no ZIP."
-            find source -maxdepth 5 -type f -print | sort | head -200
+          unzip -q "ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip" -d source
+          mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -print)
+          if [[ "${#SETTINGS[@]}" -ne 1 ]]; then
+            echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
+            printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
-          PROJECT_DIR="${SETTINGS%/settings.gradle.kts}"
+          PROJECT_DIR="${SETTINGS[0]%/settings.gradle.kts}"
           test -s "$PROJECT_DIR/app/build.gradle.kts"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "Projeto localizado: $PROJECT_DIR"
@@ -68,6 +68,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          # O sdkmanager fecha o pipe quando termina a leitura; não propagar o SIGPIPE do yes.
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
@@ -76,14 +77,13 @@ jobs:
             "build-tools;36.0.0" \
             "platform-tools"
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
-          test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
       - name: Configurar Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Validar versão, permissões e identidade ADB
+      - name: Validar versão, limpeza ADB e diagnóstico atual
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -96,15 +96,41 @@ jobs:
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           test -s app/debug.keystore
-          grep -Fq 'fun accessibilityPermissionCard()' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'fun batteryPermissionCard()' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'fun autoStartPermissionCard()' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'fun updateDeviceDiagnostics()' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'KadbCertPolicy.Subject(cn = "Ilimitado", o = "Android")' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          ! grep -Fq 'ENVIAR NOTIFICAÇÃO DE TESTE' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          ! grep -Fq 'FLUIDEZ DO APP' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+
+          MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          CLEAN="app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
+          ADB_CLEAN="app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+
+          grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
+          grep -Fq 'readCurrentCpuUsage()' "$MAIN"
+          grep -Fq 'activeDisplay?.refreshRate' "$MAIN"
+          grep -Fq 'taxa efetiva atual' "$MAIN"
+          grep -Fq 'formatBytes(ramFreeBytes)' "$MAIN"
+          grep -Fq 'BatteryManager.EXTRA_VOLTAGE' "$MAIN"
+          grep -Fq 'Override size:' "$MAIN"
+          grep -Fq 'Override density:' "$MAIN"
+          grep -Fq 'AdbCacheCleaner.trim' "$CLEAN"
+          grep -Fq 'hasLegacyPairingIdentity' "$CLEAN"
+          grep -Fq 'pm trim-caches' "$ADB_CLEAN"
+          grep -Fq 'uid=2000' "$ADB_CLEAN"
+          grep -Fq 'Kadb.pair(host, pairingPort, pairingCode, name = "ILIMITADO")' \
+            app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          grep -Fq 'CONNECT_TIMEOUT_MS = 12_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          grep -Fq 'SOCKET_TIMEOUT_MS = 120_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          ! grep -Fq 'CacheAccessibilityService' "$MANIFEST"
+          ! grep -Fq 'BIND_ACCESSIBILITY_SERVICE' "$MANIFEST"
+          ! grep -Fq 'fun accessibilityPermissionCard()' "$MAIN"
+          ! grep -Fq 'fun autoStartPermissionCard()' "$MAIN"
+          ! grep -Eqi 'autoStartPermissionCard|openAutoStartSettings|autoStartManualStatus|AUTO_START|AUTOBOOT' "$MAIN"
+          ! grep -Eqi 'AUTO_START|AUTOBOOT' "$MANIFEST"
+          ! test -e app/src/main/java/com/ilimitado/optimizer/CacheAccessibilityService.kt
+          ! test -e app/src/main/res/xml/accessibility_service_config.xml
+          ! grep -Fq 'CleanEngine' "$CLEAN"
+          ! grep -Fq 'pm clear ' "$ADB_CLEAN"
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
-          echo "Versão, pacote, cartões independentes, painel e nome ADB conferidos."
+
+          echo "Versão preservada, limpeza exclusivamente ADB, ausência de Acessibilidade/início automático e leituras atuais conferidas."
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
