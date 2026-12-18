@@ -100,6 +100,7 @@ jobs:
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           CLEAN="app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
           ADB_CLEAN="app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt"
+          BATTERY="app/src/main/java/com/ilimitado/optimizer/BatterySaverManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
@@ -125,6 +126,16 @@ jobs:
             app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           grep -Fq 'CONNECT_TIMEOUT_MS = 12_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           grep -Fq 'SOCKET_TIMEOUT_MS = 120_000' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          grep -Fq 'cmd power set-mode 0' "$BATTERY"
+          grep -Fq 'cmd power set-adaptive-power-saver-enabled false' "$BATTERY"
+          grep -Fq 'settings put global dynamic_power_savings_enabled 0' "$BATTERY"
+          grep -Fq 'settings put global low_power_trigger_level 0' "$BATTERY"
+          grep -Fq 'cmd power set-mode 1' "$BATTERY"
+          grep -Fq 'cmd power set-adaptive-power-saver-enabled true' "$BATTERY"
+          grep -Fq 'settings put global dynamic_power_savings_enabled 1' "$BATTERY"
+          grep -Fq 'settings put global low_power_trigger_level 15' "$BATTERY"
+          grep -Fq 'result.confirmed' "$MAIN"
+          grep -Fq 'Economia de bateria' "$MAIN"
           ! grep -Fq 'CacheAccessibilityService' "$MANIFEST"
           ! grep -Fq 'BIND_ACCESSIBILITY_SERVICE' "$MANIFEST"
           ! grep -Fq 'fun accessibilityPermissionCard()' "$MAIN"
@@ -137,7 +148,7 @@ jobs:
           ! grep -Fq 'pm clear ' "$ADB_CLEAN"
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
 
-          echo "Versão preservada, limpeza exclusivamente ADB, ausência de Acessibilidade/início automático e leituras atuais conferidas."
+          echo "Versão preservada, controle bidirecional da economia de bateria, limpeza exclusivamente ADB e diagnóstico atual conferidos."
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
