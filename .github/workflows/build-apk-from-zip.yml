@@ -33,7 +33,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Encontrar e extrair projeto
+      - name: Encontrar, extrair e validar projeto
         shell: bash
         run: |
           set -euo pipefail
@@ -41,11 +41,12 @@ jobs:
           ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
 
           if [ ! -s "$ZIP_FILE" ]; then
-            echo "::error::ZIP do projeto não encontrado."
+            echo "::error::ZIP ILIMITADO-1.0.8-restricao-apps-na-performance.zip não encontrado na raiz do repositório."
             ls -lah "$GITHUB_WORKSPACE"
             exit 1
           fi
 
+          echo "Validando integridade do ZIP..."
           unzip -t "$ZIP_FILE"
 
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
@@ -61,13 +62,12 @@ jobs:
           )
 
           if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
-            echo "::error::Estrutura do projeto inválida."
-            find "$SOURCE_DIR" -maxdepth 5 -type f | head -200
+            echo "::error::Era esperado encontrar exatamente um settings.gradle ou settings.gradle.kts."
+            find "$SOURCE_DIR" -maxdepth 6 -type f | head -200
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
-
           BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
 
           if [ ! -f "$BUILD_FILE" ]; then
@@ -75,139 +75,171 @@ jobs:
           fi
 
           if [ ! -f "$BUILD_FILE" ]; then
-            echo "::error::build.gradle do módulo app não encontrado."
+            echo "::error::Não foi encontrado app/build.gradle.kts nem app/build.gradle."
+            find "$PROJECT_DIR" -maxdepth 4 -type f | head -200
             exit 1
           fi
 
           if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE"; then
-            echo "::error::versionName diferente de 1.0.8."
+            echo "::error::O build não declara versionName 1.0.8 no arquivo do módulo app."
+            grep -nE 'versionName|versionCode' "$BUILD_FILE" || true
             exit 1
           fi
 
           if ! grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE"; then
-            echo "::error::versionCode diferente de 17."
+            echo "::error::O build não declara versionCode 17 no arquivo do módulo app."
+            grep -nE 'versionName|versionCode' "$BUILD_FILE" || true
             exit 1
           fi
 
-          COMPILE_SDK="$(
-            sed -nE 's/.*compileSdk(Version)?[[:space:]]*=[[:space:]]*([0-9]+).*/\2/p' "$BUILD_FILE" | head -n 1
-          )"
+          COMPILE_SDK="$(sed -nE 's/^[[:space:]]*compileSdk(Version)?[[:space:]]*=?[[:space:]]*([0-9]+).*$/\2/p' "$BUILD_FILE" | head -n 1)"
 
           if [ -z "$COMPILE_SDK" ]; then
-            COMPILE_SDK="$(
-              sed -nE 's/.*compileSdk(Version)?[[:space:]]+([0-9]+).*/\2/p' "$BUILD_FILE" | head -n 1
-            )"
-          fi
-
-          if [ -z "$COMPILE_SDK" ]; then
-            echo "::error::Não foi possível identificar compileSdk."
+            echo "::error::Não foi possível identificar um número fixo em compileSdk no build.gradle do módulo app."
             grep -nE 'compileSdk|versionCode|versionName' "$BUILD_FILE" || true
             exit 1
           fi
 
-          if [ ! -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" ] || [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "::error::Gradle Wrapper incompleto."
+          WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+
+          if [ ! -s "$WRAPPER_PROPERTIES" ]; then
+            echo "::error::gradle/wrapper/gradle-wrapper.properties não encontrado ou vazio. Não é possível identificar a versão correta do Gradle."
             exit 1
           fi
 
-          chmod +x "$PROJECT_DIR/gradlew"
+          DISTRIBUTION_URL="$(sed -n 's/^[[:space:]]*distributionUrl[[:space:]]*=[[:space:]]*//p' "$WRAPPER_PROPERTIES" | head -n 1 | sed 's/\\:/:/g')"
+          GRADLE_VERSION="$(printf '%s\n' "$DISTRIBUTION_URL" | sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*(-[A-Za-z0-9.-]+)?)-(bin|all)\.zip.*#\1#p' | head -n 1)"
+
+          if [ -z "$GRADLE_VERSION" ]; then
+            echo "::error::Não foi possível extrair a versão do Gradle de distributionUrl."
+            grep -n 'distributionUrl' "$WRAPPER_PROPERTIES" || true
+            exit 1
+          fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "COMPILE_SDK=$COMPILE_SDK" >> "$GITHUB_ENV"
+          echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
 
-          echo "Projeto validado."
-          echo "Versão: 1.0.8"
-          echo "VersionCode: 17"
+          echo "Projeto extraído e validado."
+          echo "Diretório: $PROJECT_DIR"
+          echo "Versão exigida: 1.0.8"
+          echo "VersionCode exigido: 17"
           echo "Compile SDK: $COMPILE_SDK"
+          echo "Gradle: $GRADLE_VERSION"
+
+          if [ -x "$PROJECT_DIR/gradlew" ]; then
+            echo "Gradle Wrapper executável encontrado; o workflow usará o Gradle instalado para não depender dele."
+          else
+            echo "Gradle Wrapper ausente ou sem permissão; isso não impede a compilação por este workflow."
+          fi
+
+      - name: Instalar a versão do Gradle declarada pelo projeto
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "${{ env.GRADLE_VERSION }}"
 
       - name: Instalar plataforma Android necessária
         shell: bash
         run: |
           set -euo pipefail
 
-          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          SDK_MANAGER="$(command -v sdkmanager)"
-
-          yes | "$SDK_MANAGER" --licenses || true
-
-          echo "Instalando Android API $COMPILE_SDK..."
-
-          "$SDK_MANAGER" --install \
-            "platform-tools" \
-            "platforms;android-$COMPILE_SDK" \
-            "build-tools;36.0.0"
-
-          if [ ! -f "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" ]; then
-            echo "::error::Android API $COMPILE_SDK não foi instalada."
-            "$SDK_MANAGER" --list | grep -E 'platforms;android-|build-tools;' | tail -60 || true
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::ANDROID_SDK_ROOT/ANDROID_HOME não foi configurado."
             exit 1
           fi
 
-          echo "SDK instalado e validado."
+          SDK_MANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDK_MANAGER" ]; then
+            echo "::error::sdkmanager não encontrado no PATH."
+            find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print 2>/dev/null || true
+            exit 1
+          fi
 
-      - name: Verificar ambiente
+          yes | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+
+          echo "Instalando Android API $COMPILE_SDK e Platform Tools..."
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-$COMPILE_SDK"
+
+          if [ ! -s "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" ]; then
+            echo "::error::A plataforma Android API $COMPILE_SDK não foi instalada corretamente."
+            "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --list | grep -E 'platforms;android-|build-tools;' | tail -60 || true
+            exit 1
+          fi
+
+          echo "Plataforma Android validada. O Android Gradle Plugin poderá baixar a versão de Build Tools exigida pelo próprio projeto."
+
+      - name: Verificar Java e Gradle
         shell: bash
         run: |
           set -euo pipefail
-
           java -version
+          gradle --version
 
-          cd "$PROJECT_DIR"
-
-          ./gradlew --version
-
-      - name: Compilar APK
+      - name: Compilar APK Debug
         shell: bash
         run: |
-          set -uo pipefail
-
+          set -euo pipefail
           cd "$PROJECT_DIR"
 
-          for attempt in 1 2 3; do
-            echo "Tentativa $attempt de 3"
+          for attempt in 1 2; do
+            echo "Tentativa de compilação $attempt de 2"
 
-            if ./gradlew \
-              --no-daemon \
-              --stacktrace \
-              --console=plain \
-              --no-configuration-cache \
-              :app:assembleDebug; then
-
+            if gradle --no-daemon --stacktrace --console=plain :app:assembleDebug; then
               echo "Compilação concluída."
               exit 0
             fi
 
-            if [ "$attempt" -lt 3 ]; then
-              echo "Falha na tentativa $attempt."
-              sleep 15
+            if [ "$attempt" -eq 1 ]; then
+              echo "A primeira tentativa falhou. Repetindo uma vez para cobrir falha temporária de download/dependência..."
+              sleep 10
             fi
           done
 
-          echo "::error::Falha após três tentativas."
+          echo "::error::A compilação falhou nas duas tentativas. Consulte o primeiro erro Gradle acima."
           exit 1
 
-      - name: Verificar APK
+      - name: Verificar e preparar APK
         shell: bash
         run: |
           set -euo pipefail
 
-          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -s "$APK" ]; then
-            echo "::error::APK não encontrado ou vazio."
-            find "$PROJECT_DIR/app/build/outputs" -type f -print 2>/dev/null || true
+          APK_OUTPUT_DIR="$PROJECT_DIR/app/build/outputs/apk"
+          if [ ! -d "$APK_OUTPUT_DIR" ]; then
+            echo "::error::A pasta de saída de APK não foi criada."
+            find "$PROJECT_DIR/app/build/outputs" -maxdepth 5 -type f -print 2>/dev/null || true
             exit 1
           fi
 
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          mapfile -t APK_FILES < <(find "$APK_OUTPUT_DIR" -type f -name '*.apk' -print | sort)
 
-          ls -lh "$APK"
-          sha256sum "$APK"
+          if [ "${#APK_FILES[@]}" -eq 0 ]; then
+            echo "::error::Nenhum APK foi gerado em app/build/outputs/apk."
+            find "$PROJECT_DIR/app/build/outputs" -maxdepth 6 -type f -print 2>/dev/null || true
+            exit 1
+          fi
 
-      - name: Disponibilizar APK
+          ARTIFACT_DIR="$GITHUB_WORKSPACE/apk-artifact"
+          rm -rf "$ARTIFACT_DIR"
+          mkdir -p "$ARTIFACT_DIR"
+
+          for APK in "${APK_FILES[@]}"; do
+            RELATIVE_PATH="${APK#"$APK_OUTPUT_DIR"/}"
+            mkdir -p "$ARTIFACT_DIR/$(dirname "$RELATIVE_PATH")"
+            cp "$APK" "$ARTIFACT_DIR/$RELATIVE_PATH"
+            echo "APK gerado: $RELATIVE_PATH"
+            ls -lh "$APK"
+            sha256sum "$APK"
+          done
+
+          echo "APK_ARTIFACT_DIR=$ARTIFACT_DIR" >> "$GITHUB_ENV"
+
+      - name: Disponibilizar APK para download
         uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.0.8-performance-restricao-apps
-          path: ${{ env.APK_PATH }}
+          path: ${{ env.APK_ARTIFACT_DIR }}/
           if-no-files-found: error
           retention-days: 14
