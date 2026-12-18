@@ -25,38 +25,28 @@ jobs:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Validar pacote-fonte
+      - name: Localizar e validar pacote-fonte
         id: package
         shell: bash
         run: |
           set -Eeuo pipefail
-          # Aceita o nome original e cópias criadas pelo GitHub/mobile com sufixos (1), (2), etc.
-          shopt -s nullglob
-          CANDIDATES=(ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip)
-          if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
-            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip encontrado na raiz."
+          mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name 'ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip' -printf '%f\n' | sort -V)
+          if [[ "${#ZIPS[@]}" -eq 0 ]]; then
+            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip foi encontrado na raiz."
             find . -maxdepth 2 -type f -print | sort
             exit 1
           fi
-          if [[ ${#CANDIDATES[@]} -gt 1 ]]; then
-            echo "::error::Há mais de um ZIP de origem. Deixe apenas uma versão na raiz para evitar compilar o arquivo errado."
-            printf ' - %s\n' "${CANDIDATES[@]}"
-            exit 1
-          fi
-          ZIP="${CANDIDATES[0]}"
-          if [[ ! -s "$ZIP" ]]; then
-            echo "::error::O pacote $ZIP está vazio."
-            exit 1
-          fi
+          ZIP="${ZIPS[${#ZIPS[@]}-1]}"
+          echo "Pacotes encontrados: ${#ZIPS[@]}; selecionando o nome de maior sufixo/versão: $ZIP"
+          test -s "$ZIP"
           unzip -t "$ZIP"
-          echo "zip_path=$ZIP" >> "$GITHUB_OUTPUT"
-          echo "Pacote-fonte selecionado: $ZIP"
+          echo "zip_name=$ZIP" >> "$GITHUB_OUTPUT"
 
       - name: Extrair projeto e localizar módulo Android
         id: source
-        shell: bash
         env:
-          SOURCE_ZIP: ${{ steps.package.outputs.zip_path }}
+          SOURCE_ZIP: ${{ steps.package.outputs.zip_name }}
+        shell: bash
         run: |
           set -Eeuo pipefail
           mkdir -p source
@@ -119,6 +109,7 @@ jobs:
           ADB_CLEAN="app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt"
           BATTERY="app/src/main/java/com/ilimitado/optimizer/BatterySaverManager.kt"
           APP_STANDBY="app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt"
+          TOUCH="app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
@@ -166,6 +157,21 @@ jobs:
           grep -Fq 'dumpsys deviceidle enabled' "$APP_STANDBY"
           grep -Fq 'Restringir aplicativos pouco utilizados' "$MAIN"
           grep -Fq 'state.fullyDisabled' "$APP_STANDBY"
+          test -s "$TOUCH"
+          grep -Fq 'long_press_timeout' "$TOUCH"
+          grep -Fq 'multi_press_timeout' "$TOUCH"
+          grep -Fq 'haptic_feedback_enabled' "$TOUCH"
+          grep -Fq 'pointer_location' "$TOUCH"
+          grep -Fq 'show_touches' "$TOUCH"
+          grep -Fq 'touch_response_originals' "$TOUCH"
+          grep -Fq 'current != spec.target' "$TOUCH"
+          ! grep -Fq 'pointer_speed' "$TOUCH"
+          grep -Fq 'Melhorar toque' "$MAIN"
+          grep -Fq 'Restaurando as configurações originais do toque' "$MAIN"
+          grep -Fq 'Ajusta o tempo de reconhecimento' "$MAIN"
+          ! grep -Fq 'Restrição em segundo plano:' "$MAIN"
+          ! grep -Fq 'Gerenciamento adaptativo:' "$MAIN"
+          ! grep -Fq 'Economia durante inatividade:' "$MAIN"
           ! grep -Fq 'CacheAccessibilityService' "$MANIFEST"
           ! grep -Fq 'BIND_ACCESSIBILITY_SERVICE' "$MANIFEST"
           ! grep -Fq 'fun accessibilityPermissionCard()' "$MAIN"
@@ -178,7 +184,8 @@ jobs:
           ! grep -Fq 'pm clear ' "$ADB_CLEAN"
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
 
-          echo "Versão preservada, economia de bateria bidirecional, restrição global de apps pouco utilizados com verificação ADB, limpeza exclusivamente ADB e diagnóstico atual conferidos."
+          test -s app/src/main/res/drawable/ic_touch_response.xml
+          echo "Versão preservada; economia de bateria, restrição de apps, melhoria de toque com restauração, limpeza ADB e diagnóstico conferidos."
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
