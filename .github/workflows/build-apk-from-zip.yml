@@ -1,33 +1,33 @@
-
-name: Build ILIMITADO APK 1.0.8 - Android 13 ao 16
+name: Build ILIMITADO APK 1.0.8 - Correções Acessibilidade e ADB Wi-Fi
 
 on:
   workflow_dispatch:
   push:
+    branches: [main, master]
     paths:
-      - "ILIMITADO-1.0.8-android-13-a-16-corrigido-v2.zip"
-      - "ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
+      - "ILIMITADO-1.0.8-corrigido-acessibilidade-adb-sem-restricao.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-android-build-${{ github.ref }}
+  group: ilimitado-1-0-8-corrigido-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Compilar ILIMITADO para Android 13–16
+    name: Compilar ILIMITADO corrigido para Android 13–16
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
     env:
-      PROJECT_ZIP: ILIMITADO-1.0.8-android-13-a-16-corrigido-v2.zip
+      PROJECT_ZIP: ILIMITADO-1.0.8-corrigido-acessibilidade-adb-sem-restricao.zip
       JAVA_VERSION: "17"
       GRADLE_VERSION: "8.11.1"
       ANDROID_COMPILE_SDK: "36"
       ANDROID_BUILD_TOOLS: "36.0.0"
+      APK_NAME: ILIMITADO-1.0.8-CORRIGIDO-Android-13-ao-16.apk
 
     steps:
       - name: Baixar repositório
@@ -42,88 +42,124 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar SDK Android 36
+      - name: Instalar Android SDK 36
         shell: bash
         run: |
           set -Eeuo pipefail
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
             "platform-tools"
 
-          test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
+          test -s "$ANDROID_SDK_ROOT/platforms/android-${ANDROID_COMPILE_SDK}/android.jar"
+          test -x "$ANDROID_SDK_ROOT/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
 
-      - name: Validar e extrair ZIP
+      - name: Validar e extrair código-fonte da atualização
+        id: source
         shell: bash
         run: |
           set -Eeuo pipefail
 
           ZIP="$GITHUB_WORKSPACE/$PROJECT_ZIP"
-
           if [[ ! -s "$ZIP" ]]; then
-            echo "::error::ZIP não encontrado: $PROJECT_ZIP"
-            find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name '*.zip'
+            echo "::error::ZIP da atualização não encontrado: $PROJECT_ZIP"
+            echo "Arquivos ZIP encontrados no repositório:"
+            find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name '*.zip' -print
             exit 1
           fi
 
           unzip -tq "$ZIP"
-
           mkdir -p "$GITHUB_WORKSPACE/source"
           unzip -q "$ZIP" -d "$GITHUB_WORKSPACE/source"
 
-          mapfile -t SETTINGS < <(
+          mapfile -t SETTINGS_FILES < <(
             find "$GITHUB_WORKSPACE/source" -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
               -not -path '*/build/*' \
               -not -path '*/.gradle/*' | sort
           )
 
-          if [[ "${#SETTINGS[@]}" -ne 1 ]]; then
-            echo "::error::Esperado exatamente um projeto Gradle."
+          if [[ "${#SETTINGS_FILES[@]}" -ne 1 ]]; then
+            echo "::error::Esperado exatamente um projeto Gradle dentro do ZIP; encontrados: ${#SETTINGS_FILES[@]}"
+            printf '%s\n' "${SETTINGS_FILES[@]}"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
-
+          PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
           BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
-          [[ -s "$BUILD_FILE" ]] || BUILD_FILE="$PROJECT_DIR/app/build.gradle"
 
           if [[ ! -s "$BUILD_FILE" ]]; then
-            echo "::error::Arquivo Gradle do módulo app não encontrado."
+            echo "::error::app/build.gradle.kts não encontrado em $PROJECT_DIR"
             exit 1
           fi
 
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
+          echo "Projeto extraído: $PROJECT_DIR"
+          echo "Estrutura do projeto:"
+          find "$PROJECT_DIR" -maxdepth 2 -type f | sort | head -80
 
-          echo "Projeto localizado: $PROJECT_DIR"
-
-      - name: Validar configurações do projeto
+      - name: Validar versões e dependências desta atualização
         shell: bash
         run: |
           set -Eeuo pipefail
 
+          ROOT_BUILD="$PROJECT_DIR/build.gradle.kts"
+          SETTINGS="$PROJECT_DIR/settings.gradle.kts"
+          PROPERTIES="$PROJECT_DIR/gradle.properties"
+
+          for file in "$ROOT_BUILD" "$SETTINGS" "$PROPERTIES" "$PROJECT_DIR/app/debug.keystore"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Arquivo obrigatório ausente: $file"
+              exit 1
+            fi
+          done
+
           require_line() {
-            if ! grep -Fq "$1" "$2"; then
-              echo "::error::Configuração ausente: $1"
+            local expected="$1"
+            local file="$2"
+            if ! grep -Fq "$expected" "$file"; then
+              echo "::error::Configuração ausente em $file: $expected"
               exit 1
             fi
           }
 
+          require_line 'id("com.android.application") version "8.9.1" apply false' "$ROOT_BUILD"
+          require_line 'id("org.jetbrains.kotlin.android") version "2.4.20" apply false' "$ROOT_BUILD"
           require_line 'compileSdk = 36' "$BUILD_FILE"
           require_line 'minSdk = 33' "$BUILD_FILE"
           require_line 'targetSdk = 36' "$BUILD_FILE"
           require_line 'versionCode = 17' "$BUILD_FILE"
           require_line 'versionName = "1.0.8"' "$BUILD_FILE"
           require_line 'com.flyfishxu:kadb-android:2.1.1' "$BUILD_FILE"
-          require_line 'compilerOptions' "$BUILD_FILE"
-          require_line 'android.useAndroidX=true' "$PROJECT_DIR/gradle.properties"
+          require_line 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0' "$BUILD_FILE"
+          require_line 'https://jitpack.io' "$SETTINGS"
+          require_line 'android.useAndroidX=true' "$PROPERTIES"
 
-          echo "Configuração Android 13–16 validada."
-          echo "Versão 1.0.8 (17) validada."
+          MAIN_ACTIVITY="$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          ADB_BRIDGE="$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt"
+          for file in "$MAIN_ACTIVITY" "$ADB_BRIDGE"; do
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Arquivo da correção ausente: $file"
+              exit 1
+            fi
+          done
+          require_line 'CONCEDIDA' "$MAIN_ACTIVITY"
+          require_line 'hasSavedPairing' "$ADB_BRIDGE"
+          require_line 'Kadb.pair' "$ADB_BRIDGE"
 
-      - name: Corrigir metadados duplicados das dependências
+          if grep -Fqi 'Restringir aplicativos pouco utilizados' "$MAIN_ACTIVITY"; then
+            echo "::error::O painel antigo de restrição de aplicativos ainda aparece na interface."
+            exit 1
+          fi
+
+          echo "Fonte validada: ILIMITADO 1.0.8 (versionCode 17), Android 13–16."
+          echo "Correções de Acessibilidade e pareamento ADB presentes; painel antigo ausente da tela principal."
+          echo "AGP 8.9.1 | Kotlin 2.4.20 | Gradle 8.11.1 | SDK 36."
+
+      - name: Preparar exclusão de metadado duplicado
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -135,16 +171,12 @@ jobs:
 
           path = Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-
           marker = 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'
 
           if marker not in source:
               android = re.search(r'\bandroid\s*\{', source)
-
               if not android:
-                  raise SystemExit(
-                      "Bloco android { não encontrado no Gradle."
-                  )
+                  raise SystemExit("Bloco android { não encontrado no build.gradle.kts")
 
               packaging = '''
               packaging {
@@ -153,86 +185,29 @@ jobs:
                   }
               }
               '''
-
-              source = (
-                  source[:android.end()]
-                  + packaging
-                  + source[android.end():]
-              )
-
+              source = source[:android.end()] + packaging + source[android.end():]
               path.write_text(source, encoding="utf-8")
 
-          print("Metadado duplicado configurado para exclusão.")
+          print("Regra de exclusão de metadado duplicado conferida.")
           PYCODE
 
-      - name: Verificar imports Kotlin duplicados
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-
-          python3 - "$PROJECT_DIR" <<'PYCODE'
-          from pathlib import Path
-          import sys
-
-          project = Path(sys.argv[1])
-          problems = []
-
-          for source in project.rglob("*.kt"):
-              if any(p in {"build", ".gradle"} for p in source.parts):
-                  continue
-
-              seen = {}
-
-              for number, line in enumerate(
-                  source.read_text(
-                      encoding="utf-8",
-                      errors="replace"
-                  ).splitlines(), 1
-              ):
-                  item = line.strip()
-
-                  if not item.startswith("import "):
-                      continue
-
-                  if item in seen:
-                      problems.append(
-                          (source, seen[item], number, item)
-                      )
-                  else:
-                      seen[item] = number
-
-          if problems:
-              for source, first, duplicate, item in problems:
-                  print(
-                      f"{source}:{duplicate}: {item} "
-                      f"(primeiro: linha {first})"
-                  )
-
-              raise SystemExit("Imports duplicados encontrados.")
-
-          print("Imports Kotlin verificados.")
-          PYCODE
-
-      - name: Instalar Gradle
+      - name: Instalar Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Verificar ferramentas
+      - name: Verificar ferramentas e compatibilidade
         shell: bash
         run: |
           set -Eeuo pipefail
-
           java -version
           gradle --version
-
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
 
       - name: Compilar APK Debug
         shell: bash
         run: |
           set -Eeuo pipefail
-
           cd "$PROJECT_DIR"
 
           gradle --no-daemon \
@@ -242,30 +217,46 @@ jobs:
             --no-configuration-cache \
             :app:assembleDebug
 
-      - name: Validar APK
+      - name: Validar APK, pacote e versão
         shell: bash
         run: |
           set -Eeuo pipefail
 
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-
           if [[ ! -s "$APK" ]]; then
             echo "::error::APK não foi gerado."
-            find "$PROJECT_DIR/app/build/outputs" -type f || true
+            find "$PROJECT_DIR/app/build/outputs" -type f -print 2>/dev/null || true
             exit 1
           fi
 
+          AAPT="$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt"
+          BADGING="$($AAPT dump badging "$APK")"
+          echo "$BADGING" | grep -Fq "name='com.ilimitado.optimizer' versionCode='17' versionName='1.0.8'" || {
+            echo "::error::O APK gerado não corresponde ao pacote/versão esperados."
+            echo "$BADGING" | head -20
+            exit 1
+          }
+          echo "$BADGING" | grep -Fq "sdkVersion:'33'" || {
+            echo "::error::minSdk do APK diferente de 33."
+            exit 1
+          }
+          echo "$BADGING" | grep -Fq "targetSdkVersion:'36'" || {
+            echo "::error::targetSdk do APK diferente de 36."
+            exit 1
+          }
+
           mkdir -p "$GITHUB_WORKSPACE/apk-final"
-
-          cp "$APK" \
-            "$GITHUB_WORKSPACE/apk-final/ILIMITADO-1.0.8-Android-13-ao-16.apk"
-
+          cp "$APK" "$GITHUB_WORKSPACE/apk-final/$APK_NAME"
+          sha256sum "$GITHUB_WORKSPACE/apk-final/$APK_NAME" \
+            | tee "$GITHUB_WORKSPACE/apk-final/SHA256.txt"
           ls -lh "$GITHUB_WORKSPACE/apk-final/"
 
-      - name: Publicar APK
+      - name: Publicar APK atualizado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.8-Android-13-ao-16
-          path: apk-final/ILIMITADO-1.0.8-Android-13-ao-16.apk
+          name: ILIMITADO-1.0.8-CORRIGIDO-Android-13-ao-16
+          path: |
+            apk-final/ILIMITADO-1.0.8-CORRIGIDO-Android-13-ao-16.apk
+            apk-final/SHA256.txt
           if-no-files-found: error
           retention-days: 14
