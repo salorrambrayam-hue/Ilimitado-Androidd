@@ -131,7 +131,7 @@ jobs:
           echo "ILIMITADO 1.0.8 validado."
           echo "VersionCode 17 confirmado."
 
-      - name: Habilitar AndroidX
+      - name: Habilitar AndroidX e desativar Jetifier
         shell: bash
         run: |
           set -euo pipefail
@@ -154,9 +154,9 @@ jobs:
           }
 
           set_property "android.useAndroidX" "true"
-          set_property "android.enableJetifier" "true"
+          set_property "android.enableJetifier" "false"
 
-          echo "AndroidX habilitado."
+          echo "Configuração AndroidX:"
           cat "$PROPERTIES"
 
       - name: Corrigir configuração Kotlin
@@ -262,7 +262,6 @@ jobs:
           GRADLE
 
           echo "Script JitPack preparado."
-          echo "Origem: https://jitpack.io"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
