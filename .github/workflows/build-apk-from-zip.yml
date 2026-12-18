@@ -171,6 +171,61 @@ jobs:
 
           echo "Plataforma Android validada. O Android Gradle Plugin poderá baixar a versão de Build Tools exigida pelo próprio projeto."
 
+      - name: Corrigir configuração Kotlin incompatível
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
+          if [ ! -f "$BUILD_FILE" ]; then
+            BUILD_FILE="$PROJECT_DIR/app/build.gradle"
+          fi
+
+          python3 - "$BUILD_FILE" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+
+          # Remove a configuração antiga que gerou o erro na linha 32:
+          # android { kotlinOptions { jvmTarget = "17" } }
+          legacy = re.compile(
+              r"(?m)^[ \t]*kotlinOptions[ \t]*\{[ \t]*(?:"
+              r"jvmTarget[ \t]*=[ \t]*[\"']17[\"']"
+              r"|[\r\n \t]+jvmTarget[ \t]*=[ \t]*[\"']17[\"'][\r\n \t]*)"
+              r"\}[ \t]*\r?$"
+          )
+
+          matches = list(legacy.finditer(source))
+          if len(matches) > 1:
+              print(f"Encontrados {len(matches)} blocos kotlinOptions. Todos serão migrados.")
+
+          if matches:
+              source = legacy.sub("", source)
+              source = source.rstrip() + "\n\n" + (
+                  "kotlin {\n"
+                  "    compilerOptions {\n"
+                  "        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17\n"
+                  "    }\n"
+                  "}\n"
+              )
+              path.write_text(source, encoding="utf-8")
+              print("Configuração Kotlin migrada para compilerOptions com JVM 17.")
+          elif re.search(r"kotlinOptions\s*\{[^}]*jvmTarget", source, re.S):
+              raise SystemExit(
+                  "Foi encontrada uma configuração kotlinOptions/jvmTarget em formato não reconhecido. "
+                  "O workflow interrompeu para não alterar o build de forma insegura."
+              )
+          else:
+              print("Nenhum bloco kotlinOptions/jvmTarget antigo encontrado; arquivo mantido.")
+
+          print("Trecho final do build.gradle:")
+          for number, line in enumerate(source.splitlines()[-18:], 1):
+              print(f"{number:02d}: {line}")
+          PY
+
       - name: Verificar Java e Gradle
         shell: bash
         run: |
@@ -184,22 +239,7 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR"
 
-          for attempt in 1 2; do
-            echo "Tentativa de compilação $attempt de 2"
-
-            if gradle --no-daemon --stacktrace --console=plain :app:assembleDebug; then
-              echo "Compilação concluída."
-              exit 0
-            fi
-
-            if [ "$attempt" -eq 1 ]; then
-              echo "A primeira tentativa falhou. Repetindo uma vez para cobrir falha temporária de download/dependência..."
-              sleep 10
-            fi
-          done
-
-          echo "::error::A compilação falhou nas duas tentativas. Consulte o primeiro erro Gradle acima."
-          exit 1
+          gradle --no-daemon --stacktrace --console=plain :app:assembleDebug
 
       - name: Verificar e preparar APK
         shell: bash
