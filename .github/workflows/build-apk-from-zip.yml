@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Correções ADB (30)
+name: Build ILIMITADO APK 1.1.2 - Revisão profissional (31)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 com correções ADB (Android 13-16) — pacote 30
+    name: Compilar ILIMITADO 1.1.2 — revisão profissional (Android 13-16), pacote 31
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -112,7 +112,9 @@ jobs:
           grep -Fq 'DNS privado' "$MAIN"
           grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
           grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora' "$MAIN"
+          grep -Fq 'const val CLOUDFLARE_HOST = "one.one.one.one"' "$DNS"
           grep -Fq 'private_dns_specifier $CLOUDFLARE_HOST' "$DNS"
+          if grep -R -Fq 'cloudflare-dns.com' app/src/main/java; then echo 'Hostname Cloudflare antigo encontrado no código ativo'; exit 1; fi
           grep -Fq 'settings put global private_dns_mode hostname' "$DNS"
           grep -Fq 'settings delete global private_dns_specifier' "$DNS"
           grep -Fq 'settings put global private_dns_mode opportunistic' "$DNS"
@@ -140,15 +142,25 @@ jobs:
           MANIFEST=app/src/main/AndroidManifest.xml
           grep -Fq 'PAREAMENTO MANUAL (SE A NOTIFICAÇÃO NÃO APARECER)' "$MAIN"
           grep -Fq 'submitManualPairing' "$ADB_SERVICE"
+          grep -Fq 'CONFIGURAR / TESTAR CONEXÃO ADB' "$MAIN"
+          grep -Fq 'R.drawable.ic_stat_adb' "$ADB_MANAGER"
+          grep -Fq 'R.drawable.ic_stat_adb' "$ADB_SERVICE"
+          test -s app/src/main/res/drawable/ic_stat_adb.xml
           grep -Fq 'pairing_last_error' "$ADB_MANAGER"
           grep -Fq 'CHANGE_WIFI_STATE' "$MANIFEST"
           grep -Fq 'FOREGROUND_SERVICE_CONNECTED_DEVICE' "$MANIFEST"
           grep -Fq 'O pareamento foi salvo, mas a conexão ADB ainda não foi configurada' "$ADB_BRIDGE"
+          grep -Fq 'return markedPaired && key.isFile && key.length() > 0L' "$ADB_BRIDGE"
           grep -Fq 'appStandbyHasUserAction = false' "$MAIN"
           grep -Fq 'cachedFreezerHasUserAction = false' "$MAIN"
           grep -Fq 'val appStandbyStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
           grep -Fq 'val cachedFreezerStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
           echo "Projeto ILIMITADO 1.1.2 validado: recursos existentes, pareamento manual, conexão ADB e estados sob ação do usuário conferidos."
+
+      - name: Auditoria estática do projeto
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: bash scripts/verify-source.sh
 
       - name: Compilar Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
