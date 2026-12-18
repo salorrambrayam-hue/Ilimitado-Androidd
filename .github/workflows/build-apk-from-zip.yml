@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Sobre o criador (28)
+name: Build ILIMITADO APK 1.1.2 - Correções ADB (29)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 com correções ADB (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -134,7 +134,21 @@ jobs:
           grep -Fq 'R.drawable.ic_social_discord' "$MAIN"
           test -s app/src/main/res/drawable/ic_nav_creator.xml
           grep -Fq '<vector' app/src/main/res/drawable/ic_nav_creator.xml
-          echo "Projeto ILIMITADO 1.1.2 validado: DNS, Wi-Fi e tela Sobre o criador (Shark e ícones das três redes) conferidos."
+          ADB_MANAGER=app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt
+          ADB_SERVICE=app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingService.kt
+          ADB_BRIDGE=app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          MANIFEST=app/src/main/AndroidManifest.xml
+          grep -Fq 'PAREAMENTO MANUAL (SE A NOTIFICAÇÃO NÃO APARECER)' "$MAIN"
+          grep -Fq 'submitManualPairing' "$ADB_SERVICE"
+          grep -Fq 'pairing_last_error' "$ADB_MANAGER"
+          grep -Fq 'CHANGE_WIFI_STATE' "$MANIFEST"
+          grep -Fq 'FOREGROUND_SERVICE_CONNECTED_DEVICE' "$MANIFEST"
+          grep -Fq 'O pareamento foi salvo, mas a conexão ADB ainda não foi configurada' "$ADB_BRIDGE"
+          grep -Fq 'appStandbyHasUserAction = false' "$MAIN"
+          grep -Fq 'cachedFreezerHasUserAction = false' "$MAIN"
+          grep -Fq 'val appStandbyStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
+          grep -Fq 'val cachedFreezerStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
+          echo "Projeto ILIMITADO 1.1.2 validado: recursos existentes, pareamento manual, conexão ADB e estados sob ação do usuário conferidos."
 
       - name: Compilar Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
