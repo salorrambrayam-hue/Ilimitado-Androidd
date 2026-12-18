@@ -1,6 +1,6 @@
 Arquivo: ".github/workflows/build-apk-from-zip.yml"
 
-Substitua todo o conteúdo pelo YAML abaixo:
+Apague tudo e cole somente este conteúdo:
 
 name: Build ILIMITADO APK 1.0.8 - Performance
 
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO APK 1.0.8
+    name: Compilar ILIMITADO APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -37,82 +37,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      # --------------------------------------------------
-      # INSTALAÇÃO CORRETA DO ANDROID SDK 37
-      # --------------------------------------------------
-
-      - name: Instalar Android SDK API 37
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          SDK_MANAGER="$(command -v sdkmanager)"
-
-          echo "Verificando pacotes Android disponíveis..."
-
-          yes | "$SDK_MANAGER" --licenses || true
-
-          PACKAGE_LIST="$(mktemp)"
-
-          "$SDK_MANAGER" --list --channel=3 > "$PACKAGE_LIST"
-
-          PLATFORM_PACKAGE="$(
-            awk -F'|' '
-              /platforms;android-37[[:space:]]*\|/ {
-                gsub(/[[:space:]]/, "", $1)
-                print $1
-                exit
-              }
-            ' "$PACKAGE_LIST"
-          )"
-
-          BUILD_TOOLS_PACKAGE="$(
-            awk -F'|' '
-              /build-tools;37\.[0-9]+\.[0-9]+[[:space:]]*\|/ {
-                gsub(/[[:space:]]/, "", $1)
-                print $1
-              }
-            ' "$PACKAGE_LIST" | sort -V | tail -n 1
-          )"
-
-          if [ -z "$PLATFORM_PACKAGE" ]; then
-            echo "::error::Pacote Android API 37 não encontrado."
-            echo "Pacotes disponíveis:"
-            grep -i "platforms;android-37" "$PACKAGE_LIST" || true
-            exit 1
-          fi
-
-          if [ -z "$BUILD_TOOLS_PACKAGE" ]; then
-            echo "::error::Android Build Tools 37 não encontrado."
-            grep -i "build-tools;37" "$PACKAGE_LIST" || true
-            exit 1
-          fi
-
-          echo "Plataforma: $PLATFORM_PACKAGE"
-          echo "Build Tools: $BUILD_TOOLS_PACKAGE"
-
-          "$SDK_MANAGER" --install \
-            --channel=3 \
-            "platform-tools" \
-            "$PLATFORM_PACKAGE" \
-            "$BUILD_TOOLS_PACKAGE"
-
-          if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
-            echo "::error::android.jar da API 37 não encontrado."
-            exit 1
-          fi
-
-          echo "Android SDK API 37 instalado e validado."
-
-          ls -lh "$SDK_ROOT/platforms/android-37/android.jar"
-
-      # --------------------------------------------------
-      # ENCONTRAR E VALIDAR O PROJETO
-      # --------------------------------------------------
-
-      - name: Encontrar e validar ZIP
-        id: source
+      - name: Encontrar e extrair projeto
         shell: bash
         run: |
           set -euo pipefail
@@ -120,18 +45,16 @@ jobs:
           ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
 
           if [ ! -s "$ZIP_FILE" ]; then
-            echo "::error::ZIP da versão mais recente não encontrado."
+            echo "::error::ZIP do projeto não encontrado."
+            ls -lah "$GITHUB_WORKSPACE"
             exit 1
           fi
 
-          echo "Validando arquivo ZIP..."
           unzip -t "$ZIP_FILE"
 
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
-
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
-
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
           mapfile -t SETTINGS_FILES < <(
@@ -143,6 +66,7 @@ jobs:
 
           if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
             echo "::error::Estrutura do projeto inválida."
+            find "$SOURCE_DIR" -maxdepth 5 -type f | head -200
             exit 1
           fi
 
@@ -155,177 +79,116 @@ jobs:
           fi
 
           if [ ! -f "$BUILD_FILE" ]; then
-            echo "::error::Gradle do módulo app não encontrado."
+            echo "::error::build.gradle do módulo app não encontrado."
             exit 1
           fi
 
-          if ! grep -Eq \
-            'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' \
-            "$BUILD_FILE"; then
-            echo "::error::versionName precisa ser 1.0.8."
+          if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE"; then
+            echo "::error::versionName diferente de 1.0.8."
             exit 1
           fi
 
-          if ! grep -Eq \
-            'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' \
-            "$BUILD_FILE"; then
-            echo "::error::versionCode precisa ser 17."
+          if ! grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE"; then
+            echo "::error::versionCode diferente de 17."
             exit 1
           fi
 
-          if ! grep -Eq \
-            'compileSdk[[:space:]]*(=)?[[:space:]]*37([[:space:]]|$)' \
-            "$BUILD_FILE"; then
-            echo "::error::O projeto não está configurado para compileSdk 37."
+          COMPILE_SDK="$(
+            sed -nE 's/.*compileSdk(Version)?[[:space:]]*=[[:space:]]*([0-9]+).*/\2/p' "$BUILD_FILE" | head -n 1
+          )"
+
+          if [ -z "$COMPILE_SDK" ]; then
+            COMPILE_SDK="$(
+              sed -nE 's/.*compileSdk(Version)?[[:space:]]+([0-9]+).*/\2/p' "$BUILD_FILE" | head -n 1
+            )"
+          fi
+
+          if [ -z "$COMPILE_SDK" ]; then
+            echo "::error::Não foi possível identificar compileSdk."
+            grep -nE 'compileSdk|versionCode|versionName' "$BUILD_FILE" || true
             exit 1
           fi
 
-          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ ! -f "$WRAPPER" ]; then
-            echo "::error::Gradle Wrapper não encontrado."
+          if [ ! -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" ] || [ ! -f "$PROJECT_DIR/gradlew" ]; then
+            echo "::error::Gradle Wrapper incompleto."
             exit 1
           fi
 
           chmod +x "$PROJECT_DIR/gradlew"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
+          echo "COMPILE_SDK=$COMPILE_SDK" >> "$GITHUB_ENV"
 
-          echo "Projeto ILIMITADO 1.0.8 validado."
-          echo "VersionCode 17 confirmado."
-          echo "compileSdk 37 confirmado."
+          echo "Projeto validado."
+          echo "Versão: 1.0.8"
+          echo "VersionCode: 17"
+          echo "Compile SDK: $COMPILE_SDK"
 
-      # --------------------------------------------------
-      # CONFIGURAÇÕES ANDROIDX E GRADLE
-      # --------------------------------------------------
-
-      - name: Configurar AndroidX
+      - name: Instalar plataforma Android necessária
         shell: bash
         run: |
           set -euo pipefail
 
-          PROPERTIES="$PROJECT_DIR/gradle.properties"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_MANAGER="$(command -v sdkmanager)"
 
-          touch "$PROPERTIES"
+          yes | "$SDK_MANAGER" --licenses || true
 
-          set_property() {
-            KEY="$1"
-            VALUE="$2"
+          echo "Instalando Android API $COMPILE_SDK..."
 
-            if grep -qE "^[[:space:]]*$KEY[[:space:]]*=" "$PROPERTIES"; then
-              sed -i -E \
-                "s|^[[:space:]]*$KEY[[:space:]]*=.*|$KEY=$VALUE|" \
-                "$PROPERTIES"
-            else
-              echo "$KEY=$VALUE" >> "$PROPERTIES"
-            fi
-          }
+          "$SDK_MANAGER" --install \
+            "platform-tools" \
+            "platforms;android-$COMPILE_SDK" \
+            "build-tools;36.0.0"
 
-          set_property "android.useAndroidX" "true"
+          if [ ! -f "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" ]; then
+            echo "::error::Android API $COMPILE_SDK não foi instalada."
+            "$SDK_MANAGER" --list | grep -E 'platforms;android-|build-tools;' | tail -60 || true
+            exit 1
+          fi
 
-          # Evita a transformação Jetifier que causou
-          # falhas de leitura de classes em tentativas anteriores.
-          set_property "android.enableJetifier" "false"
-
-          echo "Configuração AndroidX concluída."
-
-      # --------------------------------------------------
-      # REPOSITÓRIO JITPACK PARA DEPENDÊNCIAS ADB
-      # --------------------------------------------------
-
-      - name: Configurar repositório JitPack
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          INIT_SCRIPT="$PROJECT_DIR/jitpack.init.gradle"
-
-          cat > "$INIT_SCRIPT" <<'GRADLE'
-          gradle.settingsEvaluated { settings ->
-              def repositories =
-                  settings.dependencyResolutionManagement.repositories
-
-              if (repositories.findByName("JitPack") == null) {
-                  repositories.maven {
-                      name = "JitPack"
-                      url = uri("https://jitpack.io")
-                  }
-              }
-
-              println("JitPack configurado.")
-          }
-          GRADLE
-
-      # --------------------------------------------------
-      # CONFIGURAR GRADLE
-      # --------------------------------------------------
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: true
+          echo "SDK instalado e validado."
 
       - name: Verificar ambiente
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Java:"
           java -version
 
-          echo "Gradle:"
           cd "$PROJECT_DIR"
+
           ./gradlew --version
-
-          echo "Android SDK:"
-          echo "$ANDROID_HOME"
-
-          echo "API instalada:"
-          ls "$ANDROID_HOME/platforms/android-37/"
-
-      # --------------------------------------------------
-      # COMPILAR APK
-      # --------------------------------------------------
 
       - name: Compilar APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
 
           cd "$PROJECT_DIR"
 
           for attempt in 1 2 3; do
-            echo "----------------------------------------"
-            echo "Tentativa de compilação $attempt de 3"
-            echo "----------------------------------------"
+            echo "Tentativa $attempt de 3"
 
             if ./gradlew \
-              --init-script "$PROJECT_DIR/jitpack.init.gradle" \
               --no-daemon \
               --stacktrace \
               --console=plain \
               --no-configuration-cache \
-              --refresh-dependencies \
               :app:assembleDebug; then
 
-              echo "Compilação concluída!"
+              echo "Compilação concluída."
               exit 0
             fi
 
             if [ "$attempt" -lt 3 ]; then
               echo "Falha na tentativa $attempt."
-              echo "Nova tentativa em 15 segundos."
               sleep 15
             fi
           done
 
-          echo "::error::Falha após três tentativas de compilação."
+          echo "::error::Falha após três tentativas."
           exit 1
-
-      # --------------------------------------------------
-      # VALIDAR APK
-      # --------------------------------------------------
 
       - name: Verificar APK
         shell: bash
@@ -336,20 +199,14 @@ jobs:
 
           if [ ! -s "$APK" ]; then
             echo "::error::APK não encontrado ou vazio."
+            find "$PROJECT_DIR/app/build/outputs" -type f -print 2>/dev/null || true
             exit 1
           fi
 
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
-          echo "APK encontrado:"
           ls -lh "$APK"
-
-          echo "SHA256:"
           sha256sum "$APK"
-
-      # --------------------------------------------------
-      # PUBLICAR APK
-      # --------------------------------------------------
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
