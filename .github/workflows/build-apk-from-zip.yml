@@ -4,11 +4,9 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "ILIMITADO-1.0.8-fonte-melhorada.zip"
+      - "ILIMITADO-1.0.8-brevent-autorizacao.zip"
       - "ILIMITADO-1.0.8-corrigido-sem-brevent.zip"
-      - "ILIMITADO-fonte-atual.zip"
-      - "ilimitado-corrigido.zip"
-      - "ilimitado-corrigido(2).zip"
+      - "ILIMITADO-1.0.8-fonte-melhorada.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -20,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar APK Debug
+    name: Compilar ILIMITADO APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -37,20 +35,17 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Aceitar licenças e instalar SDK 36
+      - name: Instalar componentes Android
         shell: bash
         run: |
           set -euo pipefail
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-
+          sdkmanager --licenses </dev/null || true
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Encontrar, extrair e validar código-fonte
+      - name: Encontrar e validar projeto
         id: source
         shell: bash
         run: |
@@ -59,11 +54,9 @@ jobs:
           ZIP_FILE=""
 
           for candidate in \
-            "ILIMITADO-1.0.8-fonte-melhorada.zip" \
+            "ILIMITADO-1.0.8-brevent-autorizacao.zip" \
             "ILIMITADO-1.0.8-corrigido-sem-brevent.zip" \
-            "ILIMITADO-fonte-atual.zip" \
-            "ilimitado-corrigido(2).zip" \
-            "ilimitado-corrigido.zip"
+            "ILIMITADO-1.0.8-fonte-melhorada.zip"
           do
             if [ -f "$GITHUB_WORKSPACE/$candidate" ]; then
               ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
@@ -72,7 +65,7 @@ jobs:
           done
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Nenhum ZIP de projeto reconhecido foi encontrado."
+            echo "::error::ZIP atualizado do ILIMITADO não encontrado."
             exit 1
           fi
 
@@ -88,60 +81,56 @@ jobs:
             find "$SOURCE_DIR" -type f \
               \( -name settings.gradle -o -name settings.gradle.kts \) \
               -not -path "*/.gradle/*" \
-              -not -path "*/build/*" \
-              -print
+              -not -path "*/build/*"
           )
 
           if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
-            echo "::error::Esperado exatamente um settings.gradle(.kts)."
-            printf '%s\n' "${SETTINGS_FILES[@]:-nenhum}"
+            echo "::error::Estrutura do projeto inválida."
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
-          BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
 
+          BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
           if [ ! -f "$BUILD_FILE" ]; then
             BUILD_FILE="$PROJECT_DIR/app/build.gradle"
           fi
 
           if [ ! -f "$BUILD_FILE" ]; then
-            echo "::error::Módulo app não encontrado."
+            echo "::error::Arquivo Gradle do módulo app não encontrado."
             exit 1
           fi
 
           if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE"; then
-            echo "::error::O projeto não é da versão 1.0.8."
+            echo "::error::versionName precisa ser 1.0.8."
             exit 1
           fi
 
           if ! grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE"; then
-            echo "::error::O versionCode não é 17."
+            echo "::error::versionCode precisa ser 17."
             exit 1
           fi
 
-          WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
-          if [ ! -f "$WRAPPER_PROPERTIES" ]; then
+          if [ ! -f "$WRAPPER" ]; then
             echo "::error::Gradle Wrapper não encontrado."
             exit 1
           fi
 
           GRADLE_VERSION="$(sed -nE \
             's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
-            "$WRAPPER_PROPERTIES" | head -n 1)"
+            "$WRAPPER" | head -n 1)"
 
           if [ -z "$GRADLE_VERSION" ]; then
-            echo "::error::Não foi possível identificar a versão do Gradle."
-            cat "$WRAPPER_PROPERTIES"
+            echo "::error::Versão do Gradle não identificada."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "Projeto ILIMITADO 1.0.8 validado!"
-          echo "Gradle: $GRADLE_VERSION"
+          echo "Projeto validado: ILIMITADO 1.0.8"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -149,14 +138,14 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Compilar APK Debug
+      - name: Compilar APK
         shell: bash
         run: |
           set -uo pipefail
           cd "$PROJECT_DIR"
 
           for attempt in 1 2 3; do
-            echo "Tentativa de compilação $attempt de 3"
+            echo "Tentativa $attempt de 3"
 
             if gradle \
               --no-daemon \
@@ -165,17 +154,16 @@ jobs:
               --no-configuration-cache \
               --refresh-dependencies \
               :app:assembleDebug; then
-              echo "Compilação concluída com sucesso!"
+              echo "Compilação concluída!"
               exit 0
             fi
 
             if [ "$attempt" -lt 3 ]; then
-              echo "Falha na compilação. Aguardando 15 segundos..."
               sleep 15
             fi
           done
 
-          echo "::error::A compilação falhou após três tentativas."
+          echo "::error::Falha após três tentativas."
           exit 1
 
       - name: Verificar APK
@@ -183,22 +171,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -s "$APK_PATH" ]; then
+          if [ ! -s "$APK" ]; then
             echo "::error::APK não encontrado ou vazio."
             exit 1
           fi
 
-          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
-          echo "APK gerado:"
-          ls -lh "$APK_PATH"
-          sha256sum "$APK_PATH"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          ls -lh "$APK"
+          sha256sum "$APK"
 
-      - name: Publicar APK para download
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.0.8-debug
+          name: ILIMITADO-1.0.8-brevent-autorizacao
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
