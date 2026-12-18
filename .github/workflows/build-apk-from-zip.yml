@@ -114,6 +114,10 @@ jobs:
           MAINTENANCE="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
+          # Protege contra a regressão que causou o erro de compilação anterior:
+          # maintenanceView() precisa declarar seu próprio fundo de painel.
+          sed -n '/private fun maintenanceView()/,/private fun perfView()/p' "$MAIN" | grep -Fq 'val panelBg = {'
+
           grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
           grep -Fq 'readCurrentCpuUsage()' "$MAIN"
           grep -Fq 'activeDisplay?.refreshRate' "$MAIN"
@@ -205,6 +209,18 @@ jobs:
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
           echo "Versão preservada; modo de desempenho fixo, economia de bateria, restrição de apps, perfis fixos de toque, limpeza ADB, diagnóstico e manutenção do sistema conferidos."
+
+      - name: Verificar compilação Kotlin do Debug
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gradle --no-daemon \
+            --stacktrace \
+            --warning-mode all \
+            --console=plain \
+            --no-configuration-cache \
+            :app:compileDebugKotlin
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
