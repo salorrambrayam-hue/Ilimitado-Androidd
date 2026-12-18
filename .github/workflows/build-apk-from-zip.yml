@@ -5,7 +5,7 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip"
+      - "ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -26,24 +26,41 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validar pacote-fonte
+        id: package
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP="ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip"
-          if [[ ! -s "$ZIP" ]]; then
-            echo "::error::Arquivo $ZIP não encontrado na raiz do repositório."
+          # Aceita o nome original e cópias criadas pelo GitHub/mobile com sufixos (1), (2), etc.
+          shopt -s nullglob
+          CANDIDATES=(ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip)
+          if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
+            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip encontrado na raiz."
             find . -maxdepth 2 -type f -print | sort
             exit 1
           fi
+          if [[ ${#CANDIDATES[@]} -gt 1 ]]; then
+            echo "::error::Há mais de um ZIP de origem. Deixe apenas uma versão na raiz para evitar compilar o arquivo errado."
+            printf ' - %s\n' "${CANDIDATES[@]}"
+            exit 1
+          fi
+          ZIP="${CANDIDATES[0]}"
+          if [[ ! -s "$ZIP" ]]; then
+            echo "::error::O pacote $ZIP está vazio."
+            exit 1
+          fi
           unzip -t "$ZIP"
+          echo "zip_path=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "Pacote-fonte selecionado: $ZIP"
 
       - name: Extrair projeto e localizar módulo Android
         id: source
         shell: bash
+        env:
+          SOURCE_ZIP: ${{ steps.package.outputs.zip_path }}
         run: |
           set -Eeuo pipefail
           mkdir -p source
-          unzip -q "ILIMITADO-1.1.2-ADB-only-e-diagnostico.zip" -d source
+          unzip -q "$SOURCE_ZIP" -d source
           mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -print)
           if [[ "${#SETTINGS[@]}" -ne 1 ]]; then
             echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
