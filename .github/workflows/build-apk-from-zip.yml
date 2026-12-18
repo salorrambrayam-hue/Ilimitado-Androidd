@@ -77,13 +77,11 @@ steps:
       fi
 
       echo "ZIP selecionado: $ZIP_FILE"
-
       unzip -t "$ZIP_FILE"
 
       SOURCE_DIR="$GITHUB_WORKSPACE/source"
       rm -rf "$SOURCE_DIR"
       mkdir -p "$SOURCE_DIR"
-
       unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
       mapfile -t SETTINGS_FILES < <(
