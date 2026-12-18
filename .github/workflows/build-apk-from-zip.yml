@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "ILIMITADO-1.0.8-android-13-a-16-corrigido.zip"
+      - "ILIMITADO-1.0.8-android-13-a-16-corrigido-v2.zip"
       - "ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 90
 
     env:
-      PROJECT_ZIP: ILIMITADO-1.0.8-android-13-a-16-corrigido.zip
+      PROJECT_ZIP: ILIMITADO-1.0.8-android-13-a-16-corrigido-v2.zip
       JAVA_VERSION: "17"
       GRADLE_VERSION: "8.11.1"
       ANDROID_COMPILE_SDK: "36"
@@ -120,6 +120,38 @@ jobs:
           echo "Android mínimo: API 33; compile/target: API 36"
           echo "Dependência Kadb: 2.1.1"
           echo "Configurações validadas; nenhum arquivo Gradle será reescrito durante o build."
+
+      - name: Verificar imports Kotlin duplicados
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "$PROJECT_DIR" <<'PYCODE'
+          from pathlib import Path
+          import sys
+
+          project = Path(sys.argv[1])
+          problems = []
+          for source in project.rglob("*.kt"):
+              if any(part in {"build", ".gradle"} for part in source.parts):
+                  continue
+              lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+              seen = {}
+              for number, line in enumerate(lines, 1):
+                  item = line.strip()
+                  if not item.startswith("import "):
+                      continue
+                  if item in seen:
+                      problems.append((source, seen[item], number, item))
+                  else:
+                      seen[item] = number
+
+          if problems:
+              for source, first, duplicate, item in problems:
+                  print(f"DUPLICATE IMPORT: {source}:{duplicate} (first at line {first}): {item}")
+              raise SystemExit("Foram encontrados imports Kotlin duplicados.")
+
+          print("Verificação concluída: nenhum import Kotlin duplicado.")
+          PYCODE
 
       - name: Instalar Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
