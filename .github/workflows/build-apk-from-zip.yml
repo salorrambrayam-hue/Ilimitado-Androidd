@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Correções ADB (29)
+name: Build ILIMITADO APK 1.1.2 - Correções ADB (30)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 com correções ADB (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 com correções ADB (Android 13-16) — pacote 30
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
