@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - "ILIMITADO-1.0.8-android-13-a-16-corrigido.zip"
       - "ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
@@ -16,17 +17,16 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar APK para Android 13–16
+    name: Compilar ILIMITADO para Android 13–16
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
     env:
-      PROJECT_ZIP: ILIMITADO-1.0.8-restricao-apps-na-performance.zip
+      PROJECT_ZIP: ILIMITADO-1.0.8-android-13-a-16-corrigido.zip
       JAVA_VERSION: "17"
-      COMPILE_SDK: "36"
-      BUILD_TOOLS: "36.0.0"
-      MIN_SDK: "33"
-      TARGET_SDK: "36"
+      GRADLE_VERSION: "8.11.1"
+      ANDROID_COMPILE_SDK: "36"
+      ANDROID_BUILD_TOOLS: "36.0.0"
 
     steps:
       - name: Baixar repositório
@@ -41,38 +41,36 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar Android SDK API 36
+      - name: Instalar SDK Android 36
         shell: bash
         run: |
           set -Eeuo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          test -n "$SDK_ROOT"
-          sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          sdkmanager --sdk_root="$SDK_ROOT" --install \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
             "platform-tools"
-          test -s "$SDK_ROOT/platforms/android-36/android.jar"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          test -s "$ANDROID_SDK_ROOT/platforms/android-${ANDROID_COMPILE_SDK}/android.jar"
 
-      - name: Validar e extrair o projeto mais recente
-        id: extract
+      - name: Validar e extrair o ZIP corrigido
         shell: bash
         run: |
           set -Eeuo pipefail
           ZIP="$GITHUB_WORKSPACE/$PROJECT_ZIP"
           if [[ ! -s "$ZIP" ]]; then
             echo "::error::ZIP não encontrado: $PROJECT_ZIP"
-            find . -maxdepth 2 -type f -printf '%p (%s bytes)\n' | sort
+            echo "Coloque o arquivo corrigido na raiz do repositório."
+            find "$GITHUB_WORKSPACE" -maxdepth 2 -type f -name '*.zip' -printf '%p (%s bytes)\n' | sort
             exit 1
           fi
+
           unzip -tq "$ZIP"
           rm -rf "$GITHUB_WORKSPACE/source"
           mkdir -p "$GITHUB_WORKSPACE/source"
           unzip -q "$ZIP" -d "$GITHUB_WORKSPACE/source"
 
           mapfile -t SETTINGS < <(find "$GITHUB_WORKSPACE/source" -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
             -not -path '*/build/*' -not -path '*/.gradle/*' | sort)
           if [[ "${#SETTINGS[@]}" -ne 1 ]]; then
             echo "::error::Esperado exatamente um projeto Gradle; encontrados ${#SETTINGS[@]}."
@@ -82,149 +80,59 @@ jobs:
 
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
-          [[ -f "$BUILD_FILE" ]] || BUILD_FILE="$PROJECT_DIR/app/build.gradle"
+          [[ -s "$BUILD_FILE" ]] || BUILD_FILE="$PROJECT_DIR/app/build.gradle"
           if [[ ! -s "$BUILD_FILE" ]]; then
-            echo "::error::Módulo app não encontrado."
+            echo "::error::Arquivo Gradle do módulo app não encontrado."
             exit 1
           fi
-
-          grep -Eq 'versionName[[:space:]]*(=[[:space:]]*)?["'\'']1\.0\.8["'\'']' "$BUILD_FILE" || {
-            echo "::error::O projeto não declara versionName 1.0.8."
-            exit 1
-          }
-          grep -Eq 'versionCode[[:space:]]*(=[[:space:]]*)?17([[:space:]]|$)' "$BUILD_FILE" || {
-            echo "::error::O projeto não declara versionCode 17."
-            exit 1
-          }
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
-          echo "Projeto encontrado: $PROJECT_DIR"
-          echo "Fonte: $PROJECT_ZIP"
+          echo "Projeto extraído em: $PROJECT_DIR"
 
-      - name: Preparar compatibilidade Android 13 a 16
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - "$PROJECT_DIR" "$BUILD_FILE" <<'PY'
-          import pathlib, re, sys
-
-          project = pathlib.Path(sys.argv[1])
-          app_build = pathlib.Path(sys.argv[2])
-
-          # Android 13 = API 33; Android 16 = API 36.
-          text = app_build.read_text(encoding="utf-8")
-          patterns = [
-              (r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*(?:\.\d+)?\s*)$', r'\g<1>36\g<2>'),
-              (r'(?m)^(\s*minSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*)$', r'\g<1>33\g<2>'),
-              (r'(?m)^(\s*targetSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*)$', r'\g<1>36\g<2>'),
-          ]
-          for pattern, replacement in patterns:
-              text, count = re.subn(pattern, replacement, text, count=1)
-              if count != 1:
-                  raise SystemExit(f"Não foi possível localizar e ajustar uma declaração obrigatória: {pattern}")
-          app_build.write_text(text, encoding="utf-8")
-
-          # Kadb 2.1.5 exige compileSdk 37 no AAR metadata. Para compilar
-          # com API 36, usar a linha anterior 1.3.0, compatível com Android
-          # desde API 23. A integração Kotlin deve ser validada pelo build.
-          candidates = []
-          for p in project.rglob("*"):
-              if p.is_file() and p.name.endswith((".gradle", ".gradle.kts", ".toml")) \
-                 and not any(x in p.parts for x in (".gradle", "build")):
-                  candidates.append(p)
-          replaced = []
-          for p in candidates:
-              original = p.read_text(encoding="utf-8", errors="replace")
-              updated = re.sub(
-                  r'(com\.flyfishxu:kadb-android:)2\.1\.5\b',
-                  r'\g<1>1.3.0',
-                  original
-              )
-              if updated != original:
-                  p.write_text(updated, encoding="utf-8")
-                  replaced.append(str(p.relative_to(project)))
-          print("SDK configurado: compileSdk 36, minSdk 33, targetSdk 36")
-          if replaced:
-              print("Dependência Kadb ajustada para 1.3.0 em:")
-              for name in replaced:
-                  print(" -", name)
-          else:
-              print("Nenhuma declaração direta kadb-android:2.1.5 encontrada.")
-          PY
-
-      - name: Habilitar AndroidX
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          PROPS="$PROJECT_DIR/gradle.properties"
-          touch "$PROPS"
-          if ! grep -q '^android.useAndroidX=' "$PROPS"; then
-            echo 'android.useAndroidX=true' >> "$PROPS"
-          else
-            sed -i 's/^android.useAndroidX=.*/android.useAndroidX=true/' "$PROPS"
-          fi
-
-      - name: Determinar versão do Gradle do projeto
-        id: gradle
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-          if [[ ! -s "$WRAPPER" ]]; then
-            echo "::error::O ZIP não contém gradle/wrapper/gradle-wrapper.properties."
-            exit 1
-          fi
-          URL="$(sed -n 's/^distributionUrl=//p' "$WRAPPER" | tail -1 | sed 's/\\:/:/g')"
-          VERSION="$(printf '%s' "$URL" | sed -nE 's#.*gradle-([0-9]+\.[0-9]+(\.[0-9]+)?)-[^/]+\.zip#\1#p')"
-          if [[ -z "$VERSION" ]]; then
-            echo "::error::Não foi possível ler a versão do Gradle no wrapper."
-            cat "$WRAPPER"
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Gradle exigido pelo projeto: $VERSION"
-
-      - name: Instalar Gradle do projeto
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: ${{ steps.gradle.outputs.version }}
-
-      - name: Configurar JitPack para dependências ADB
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          INIT="$RUNNER_TEMP/ilimitado-repositories.init.gradle"
-          cat > "$INIT" <<'GRADLE'
-          gradle.settingsEvaluated { settings ->
-              settings.dependencyResolutionManagement.repositories.maven {
-                  name = "ILIMITADO_JitPack"
-                  url = uri("https://jitpack.io")
-              }
-              gradle.beforeProject { project ->
-                  project.repositories.maven {
-                      name = "ILIMITADO_JitPack"
-                      url = uri("https://jitpack.io")
-                  }
-              }
-          }
-          GRADLE
-          echo "INIT_SCRIPT=$INIT" >> "$GITHUB_ENV"
-
-      - name: Verificar configurações
+      - name: Validar configuração real do projeto
         shell: bash
         run: |
           set -Eeuo pipefail
           cd "$PROJECT_DIR"
-          echo "Java:"
+
+          require_line() {
+            local needle="$1"
+            local file="$2"
+            if ! grep -Fq "$needle" "$file"; then
+              echo "::error::Configuração ausente: $needle ($file)"
+              exit 1
+            fi
+          }
+
+          require_line 'compileSdk = 36' "$BUILD_FILE"
+          require_line 'minSdk = 33' "$BUILD_FILE"
+          require_line 'targetSdk = 36' "$BUILD_FILE"
+          require_line 'versionCode = 17' "$BUILD_FILE"
+          require_line 'versionName = "1.0.8"' "$BUILD_FILE"
+          require_line 'com.flyfishxu:kadb-android:2.1.1' "$BUILD_FILE"
+          require_line 'https://jitpack.io' "$PROJECT_DIR/settings.gradle.kts"
+          require_line 'android.useAndroidX=true' "$PROJECT_DIR/gradle.properties"
+          require_line 'compilerOptions' "$BUILD_FILE"
+
+          echo "Java/Kotlin alvo: 17"
+          echo "Versão do aplicativo: 1.0.8 (17)"
+          echo "Android mínimo: API 33; compile/target: API 36"
+          echo "Dependência Kadb: 2.1.1"
+          echo "Configurações validadas; nenhum arquivo Gradle será reescrito durante o build."
+
+      - name: Instalar Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Verificar ferramentas
+        shell: bash
+        run: |
+          set -Eeuo pipefail
           java -version
-          echo "Gradle:"
           gradle --version
-          echo "SDK e versão do aplicativo:"
-          grep -nE 'compileSdk|minSdk|targetSdk|versionCode|versionName' "$BUILD_FILE"
-          grep -qE 'compileSdk(Version)?[[:space:]]*(=[[:space:]]*)?36\b' "$BUILD_FILE"
-          grep -qE 'minSdk(Version)?[[:space:]]*(=[[:space:]]*)?33\b' "$BUILD_FILE"
-          grep -qE 'targetSdk(Version)?[[:space:]]*(=[[:space:]]*)?36\b' "$BUILD_FILE"
+          sdkmanager --list_installed | grep -E 'platforms;android-36|build-tools;36.0.0' || true
 
       - name: Compilar APK
         shell: bash
@@ -232,33 +140,30 @@ jobs:
           set -Eeuo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon \
-            --refresh-dependencies \
             --stacktrace \
             --warning-mode all \
             --console=plain \
-            -I "$INIT_SCRIPT" \
+            --no-configuration-cache \
             :app:assembleDebug
 
       - name: Validar APK
-        id: apk
         shell: bash
         run: |
           set -Eeuo pipefail
-          mapfile -t APKS < <(find "$PROJECT_DIR/app/build/outputs/apk" -type f -name '*.apk' | sort)
-          if [[ "${#APKS[@]}" -eq 0 ]]; then
-            echo "::error::A compilação terminou sem gerar APK."
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          if [[ ! -s "$APK" ]]; then
+            echo "::error::A compilação terminou sem gerar app-debug.apk."
+            find "$PROJECT_DIR/app/build/outputs" -maxdepth 6 -type f -print 2>/dev/null || true
             exit 1
           fi
           mkdir -p "$GITHUB_WORKSPACE/apk-final"
-          for apk in "${APKS[@]}"; do
-            cp "$apk" "$GITHUB_WORKSPACE/apk-final/"
-            echo "APK gerado: $apk ($(du -h "$apk" | cut -f1))"
-          done
+          cp "$APK" "$GITHUB_WORKSPACE/apk-final/ILIMITADO-1.0.8-Android-13-ao-16.apk"
+          ls -lh "$GITHUB_WORKSPACE/apk-final/ILIMITADO-1.0.8-Android-13-ao-16.apk"
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.0.8-Android-13-ao-16
-          path: apk-final/*.apk
+          path: apk-final/ILIMITADO-1.0.8-Android-13-ao-16.apk
           if-no-files-found: error
           retention-days: 14
