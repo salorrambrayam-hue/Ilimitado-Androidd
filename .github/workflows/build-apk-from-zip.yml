@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Ícones, Limpeza ADB, Performance e Manutenção
+name: Build ILIMITADO APK 1.1.2 - Ícones, ADB, Performance, Freezer e Manutenção
 
 on:
   workflow_dispatch:
@@ -135,6 +135,7 @@ jobs:
           TOUCH="app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt"
           FIXED_PERFORMANCE="app/src/main/java/com/ilimitado/optimizer/FixedPerformanceManager.kt"
           MAINTENANCE="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
+          CACHED_FREEZER="app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           # Protege contra a regressão que causou o erro de compilação anterior:
@@ -186,6 +187,16 @@ jobs:
           grep -Fq 'dumpsys deviceidle enabled' "$APP_STANDBY"
           grep -Fq 'Restringir aplicativos pouco utilizados' "$MAIN"
           grep -Fq 'state.fullyDisabled' "$APP_STANDBY"
+          test -s "$CACHED_FREEZER"
+          grep -Fq 'settings put global cached_apps_freezer enabled' "$CACHED_FREEZER"
+          grep -Fq 'device_config put activity_manager_native_boot use_freezer true' "$CACHED_FREEZER"
+          grep -Fq 'settings put global cached_apps_freezer disabled' "$CACHED_FREEZER"
+          grep -Fq 'device_config put activity_manager_native_boot use_freezer false' "$CACHED_FREEZER"
+          grep -Fq 'CachedAppsFreezerManager.apply(applicationContext, enable)' "$MAIN"
+          grep -Fq 'CachedAppsFreezerManager.readState(applicationContext)' "$MAIN"
+          grep -Fq 'Congelamento de aplicativos em segundo plano' "$MAIN"
+          grep -Fq 'freezerControllerSupported' "$CACHED_FREEZER"
+          grep -Fq 'Reinicie o aparelho para carregar a configuração nativa de inicialização' "$MAIN"
           test -s "$TOUCH"
           grep -Fq 'Spec("secure", "long_press_timeout", "150", "350")' "$TOUCH"
           grep -Fq 'Spec("secure", "multi_press_timeout", "130", "300")' "$TOUCH"
@@ -239,7 +250,7 @@ jobs:
           grep -Fq 'R.drawable.ic_refresh_rate' "$MAIN"
           # O desempenho fixo da CPU continua com o ícone de chip; não deve reutilizar o de Hz.
           grep -Fq 'setImageResource(R.drawable.ic_chip)' "$MAIN"
-          for ICON in ic_nav_home ic_nav_performance ic_nav_clean ic_nav_maintenance ic_optimize_apps ic_clean_wireless ic_refresh_rate; do
+          for ICON in ic_nav_home ic_nav_performance ic_nav_clean ic_nav_maintenance ic_optimize_apps ic_clean_wireless ic_refresh_rate ic_cached_apps_freezer; do
             test -s "app/src/main/res/drawable/${ICON}.xml"
             grep -Fq '<vector' "app/src/main/res/drawable/${ICON}.xml"
           done
@@ -252,7 +263,7 @@ jobs:
           ! grep -R -Fq 'sm fstrim' app/src/main
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; ícones da navegação, limpeza ADB, taxa de atualização, CPU e otimização, além de bateria, restrição de apps, toque, diagnóstico e manutenção conferidos."
+          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, otimização, bateria, App Standby, congelamento de apps em cache (ativar/desativar), toque, diagnóstico e manutenção conferidos."
 
       - name: Verificar compilação Kotlin do Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
