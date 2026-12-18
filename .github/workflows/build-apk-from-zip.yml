@@ -2,25 +2,12 @@ name: Build ILIMITADO APK 1.0.6
 
 on:
   workflow_dispatch:
-    inputs:
-      source_zip:
-        description: "ZIP do código-fonte na raiz do repositório"
-        required: false
-        type: choice
-        default: "ILIMITADO-1.0.6-fonte-corrigida.zip"
-        options:
-          - "ILIMITADO-1.0.6-fonte-corrigida.zip"
-          - "ilimitado-corrigido(2).zip"
-          - "ilimitado-corrigido.zip"
-          - "ILIMITADO-fonte-atual.zip"
-          - "ILIMITADO-fonte-melhorado-1.0.5.zip"
-          - "ILIMITADO-1.0.1-void-safety.zip"
   push:
     paths:
-      - "ILIMITADO-1.0.6-fonte-corrigida.zip"
-      - "ilimitado-corrigido(2).zip"
-      - "ilimitado-corrigido.zip"
       - "ILIMITADO-fonte-atual.zip"
+      - "ILIMITADO-1.0.6-fonte-corrigida.zip"
+      - "ilimitado-corrigido.zip"
+      - "ilimitado-corrigido(2).zip"
       - "ILIMITADO-fonte-melhorado-1.0.5.zip"
       - "ILIMITADO-1.0.1-void-safety.zip"
       - ".github/workflows/build-apk-from-zip.yml"
@@ -37,26 +24,31 @@ jobs:
     name: Compilar APK Debug
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      SOURCE_ZIP_INPUT: ${{ inputs.source_zip || '' }}
 
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK 36
+      - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
         with:
-          cmdline-tools-version: "15859902"
-          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
-          accept-android-sdk-licenses: "yes"
-          log-accepted-android-sdk-licenses: "false"
+          accept-android-sdk-licenses: true
+          cmdline-tools-version: "latest"
+
+      - name: Instalar ferramentas Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Encontrar, extrair e validar ZIP
         id: source
@@ -65,104 +57,69 @@ jobs:
           set -euo pipefail
 
           ZIP_FILE=""
-          REQUESTED="${SOURCE_ZIP_INPUT:-}"
-
-          # Se o usuário escolheu um ZIP no acionamento manual, tente esse primeiro.
-          if [ -n "$REQUESTED" ]; then
-            case "$REQUESTED" in
-              */*|*..*)
-                echo "ERRO: nome de ZIP inválido: $REQUESTED"
-                exit 1
-                ;;
-            esac
-            if [ -f "$GITHUB_WORKSPACE/$REQUESTED" ]; then
-              ZIP_FILE="$GITHUB_WORKSPACE/$REQUESTED"
-            else
-              echo "Aviso: o ZIP selecionado '$REQUESTED' não existe; tentando os nomes encontrados no repositório."
+          for candidate in \
+            "ILIMITADO-1.0.6-fonte-corrigida.zip" \
+            "ILIMITADO-fonte-atual.zip" \
+            "ilimitado-corrigido.zip" \
+            "ilimitado-corrigido(2).zip" \
+            "ILIMITADO-fonte-melhorado-1.0.5.zip" \
+            "ILIMITADO-1.0.1-void-safety.zip"
+          do
+            if [ -f "$GITHUB_WORKSPACE/$candidate" ]; then
+              ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
+              break
             fi
-          fi
-
-          # O nome com (2) é o que atualmente foi enviado ao repositório.
-          # O nome novo tem prioridade para impedir que um ZIP antigo vença a seleção.
-          if [ -z "$ZIP_FILE" ]; then
-            for candidate in \
-              "ILIMITADO-1.0.6-fonte-corrigida.zip" \
-              "ilimitado-corrigido(2).zip" \
-              "ilimitado-corrigido.zip" \
-              "ILIMITADO-fonte-atual.zip" \
-              "ILIMITADO-fonte-melhorado-1.0.5.zip" \
-              "ILIMITADO-1.0.1-void-safety.zip"
-            do
-              if [ -f "$GITHUB_WORKSPACE/$candidate" ]; then
-                ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
-                break
-              fi
-            done
-          fi
+          done
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERRO: nenhum ZIP conhecido foi encontrado na raiz do repositório."
-            echo "Arquivos ZIP disponíveis:"
-            find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf ' - %f\n' || true
+            echo "ERRO: nenhum ZIP de código-fonte conhecido foi encontrado na raiz."
+            ls -la "$GITHUB_WORKSPACE"
             exit 1
           fi
 
           echo "ZIP selecionado: $(basename "$ZIP_FILE")"
-          unzip -t "$ZIP_FILE"
-
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
-          rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
-          # Procura settings.gradle e conserva apenas pastas que também tenham o módulo app.
-          PROJECT_CANDIDATES=()
-          while IFS= read -r settings_file; do
-            root="$(dirname "$settings_file")"
-            if [ -f "$root/app/build.gradle" ] || [ -f "$root/app/build.gradle.kts" ]; then
-              PROJECT_CANDIDATES+=("$root")
-            fi
-          done < <(
+          mapfile -t SETTINGS_FILES < <(
             find "$SOURCE_DIR" -type f \
               \( -name settings.gradle -o -name settings.gradle.kts \) \
               -not -path '*/.gradle/*' -print
           )
 
-          if [ "${#PROJECT_CANDIDATES[@]}" -eq 0 ]; then
-            echo "ERRO: o ZIP foi extraído, mas não há projeto com settings.gradle e módulo app."
-            echo "Arquivos settings encontrados:"
-            find "$SOURCE_DIR" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print || true
-            echo "Arquivos de build app encontrados:"
-            find "$SOURCE_DIR" -type f \( -path '*/app/build.gradle' -o -path '*/app/build.gradle.kts' \) -print || true
+          if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
+            echo "ERRO: esperado exatamente um settings.gradle ou settings.gradle.kts."
+            printf '%s\n' "${SETTINGS_FILES[@]:-nenhum}"
             exit 1
           fi
 
-          if [ "${#PROJECT_CANDIDATES[@]}" -ne 1 ]; then
-            echo "ERRO: encontrei ${#PROJECT_CANDIDATES[@]} projetos Android; esperado exatamente um."
-            printf 'Projeto: %s\n' "${PROJECT_CANDIDATES[@]}"
+          PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERRO: configuração Gradle do módulo app não encontrada em $PROJECT_DIR/app."
             exit 1
           fi
 
-          PROJECT_DIR="${PROJECT_CANDIDATES[0]}"
           WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-          GRADLE_VERSION="8.11.1"
+          if [ ! -f "$WRAPPER_PROPERTIES" ]; then
+            echo "ERRO: gradle/wrapper/gradle-wrapper.properties não encontrado."
+            exit 1
+          fi
 
-          if [ -f "$WRAPPER_PROPERTIES" ]; then
-            detected="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$WRAPPER_PROPERTIES" | head -n 1)"
-            if [ -n "$detected" ]; then
-              GRADLE_VERSION="$detected"
-            fi
-          else
-            echo "Aviso: wrapper properties ausente; usando Gradle $GRADLE_VERSION."
+          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$WRAPPER_PROPERTIES" | head -n 1)"
+          if [ -z "$GRADLE_VERSION" ]; then
+            echo "ERRO: não foi possível identificar a versão do Gradle."
+            exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "gradle-version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "Projeto: $PROJECT_DIR"
-          echo "Gradle selecionado: $GRADLE_VERSION"
+          echo "Gradle: $GRADLE_VERSION"
 
       - name: Configurar Gradle do projeto
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.source.outputs.gradle-version }}
 
@@ -171,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace --console=plain :app:assembleDebug
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Verificar APK gerado
         shell: bash
@@ -179,14 +136,13 @@ jobs:
           set -euo pipefail
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -s "$APK_PATH" ]; then
-            echo "ERRO: a compilação terminou sem gerar o APK esperado: $APK_PATH"
+            echo "ERRO: o APK não foi gerado em $APK_PATH"
             exit 1
           fi
           ls -lh "$APK_PATH"
-          sha256sum "$APK_PATH"
 
       - name: Publicar APK para download
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.0.6-debug
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
