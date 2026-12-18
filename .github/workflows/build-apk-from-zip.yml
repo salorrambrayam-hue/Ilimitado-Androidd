@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Revisão profissional (31)
+name: Build ILIMITADO APK 1.1.2 - Liquid Glass e Sobre o Criador (32)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — revisão profissional (Android 13-16), pacote 31
+    name: Compilar ILIMITADO 1.1.2 — Liquid Glass e Sobre o Criador (Android 13-16), pacote 32
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -155,7 +155,17 @@ jobs:
           grep -Fq 'cachedFreezerHasUserAction = false' "$MAIN"
           grep -Fq 'val appStandbyStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
           grep -Fq 'val cachedFreezerStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
-          echo "Projeto ILIMITADO 1.1.2 validado: recursos existentes, pareamento manual, conexão ADB e estados sob ação do usuário conferidos."
+          grep -Fq 'background = liquidGlassNavBackground()' "$MAIN"
+          grep -Fq 'private fun tabGlassBackground(selected: Boolean)' "$MAIN"
+          grep -Fq 'c.addView(creatorShortcutView(), lp(top = dp(14)))' "$MAIN"
+          python3 - "$MAIN" <<'PY_ORDER'
+          from pathlib import Path
+          import sys
+          source = Path(sys.argv[1]).read_text()
+          if source.index('c.addView(creatorShortcutView(), lp(top = dp(14)))') >= source.index('val panel = col(dp(15), shape(C.PANEL, dpf(24), C.LINE, dp(1)))'):
+              raise SystemExit('Sobre o Criador deve aparecer antes do painel do dispositivo')
+          PY_ORDER
+          echo "Projeto ILIMITADO 1.1.2 validado: recursos ADB, estados reais, barra Liquid Glass e posição do cartão do criador conferidos."
 
       - name: Auditoria estática do projeto
         working-directory: ${{ steps.source.outputs.project_dir }}
