@@ -18,7 +18,7 @@ jobs:
   build:
     name: Compilar ILIMITADO APK 1.0.8
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Baixar repositório
@@ -33,7 +33,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar componentes Android
+      - name: Instalar SDK Android 37
         shell: bash
         run: |
           set -euo pipefail
@@ -42,10 +42,10 @@ jobs:
 
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-36" \
+            "platforms;android-37" \
             "build-tools;36.0.0"
 
-      - name: Encontrar e validar projeto
+      - name: Encontrar e validar ZIP
         id: source
         shell: bash
         run: |
@@ -53,12 +53,10 @@ jobs:
 
           ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::ZIP mais recente não encontrado."
+          if [ ! -s "$ZIP_FILE" ]; then
+            echo "::error::ZIP mais recente não encontrado ou vazio."
             exit 1
           fi
-
-          echo "ZIP selecionado: $ZIP_FILE"
 
           unzip -t "$ZIP_FILE"
 
@@ -69,19 +67,23 @@ jobs:
 
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
-          mapfile -t SETTINGS_FILES < <(
-            find "$SOURCE_DIR" -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path "*/.gradle/*" \
-              -not -path "*/build/*"
-          )
+          SETTINGS_FILE="$(find "$SOURCE_DIR" -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path "*/.gradle/*" \
+            -not -path "*/build/*" \
+            -print -quit)"
 
-          if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
+          SETTINGS_COUNT="$(find "$SOURCE_DIR" -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path "*/.gradle/*" \
+            -not -path "*/build/*" | wc -l)"
+
+          if [ "$SETTINGS_COUNT" -ne 1 ] || [ -z "$SETTINGS_FILE" ]; then
             echo "::error::Estrutura do projeto inválida."
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
           BUILD_FILE="$PROJECT_DIR/app/build.gradle.kts"
 
@@ -108,73 +110,313 @@ jobs:
               exit 1
             }
 
-          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ ! -f "$WRAPPER" ]; then
-            echo "::error::Gradle Wrapper não encontrado."
-            exit 1
-          fi
-
-          GRADLE_VERSION="$(sed -nE \
-            's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
-            "$WRAPPER" | head -n 1)"
-
-          if [ -z "$GRADLE_VERSION" ]; then
-            echo "::error::Versão Gradle não identificada."
-            exit 1
-          fi
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
-          echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
           echo "ILIMITADO 1.0.8 validado."
           echo "VersionCode 17 confirmado."
 
-      - name: Habilitar AndroidX e desativar Jetifier
+      - name: Atualizar compatibilidade Gradle e Android API 37
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - "$PROJECT_DIR" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(sys.argv[1])
+
+          files = [
+              p for p in root.rglob("*")
+              if p.is_file()
+              and (
+                  p.name.endswith(".gradle")
+                  or p.name.endswith(".gradle.kts")
+                  or p.name.endswith(".toml")
+              )
+              and ".gradle" not in p.parts
+              and "build" not in p.parts
+          ]
+
+          agp_refs = set()
+          kgp_refs = set()
+
+          agp_updates = 0
+          kgp_updates = 0
+          sdk_updates = 0
+
+          # Identificar referências dos plugins nos catálogos TOML.
+          for path in files:
+              if path.suffix != ".toml":
+                  continue
+
+              text = path.read_text(encoding="utf-8")
+              section = ""
+
+              for line in text.splitlines():
+                  match = re.match(r"^\s*\[([^\]]+)\]", line)
+
+                  if match:
+                      section = match.group(1).strip()
+
+                  if section != "plugins":
+                      continue
+
+                  if "com.android." in line:
+                      ref = re.search(
+                          r'version\.ref\s*=\s*["\']([^"\']+)["\']',
+                          line
+                      )
+                      if ref:
+                          agp_refs.add(ref.group(1))
+
+                  if "org.jetbrains.kotlin." in line or "kotlin-android" in line:
+                      ref = re.search(
+                          r'version\.ref\s*=\s*["\']([^"\']+)["\']',
+                          line
+                      )
+                      if ref:
+                          kgp_refs.add(ref.group(1))
+
+          # Atualizar os plugins Android e Kotlin.
+          for path in files:
+              text = path.read_text(encoding="utf-8")
+              original = text
+
+              text, n = re.subn(
+                  r'(com\.android\.tools\.build:gradle:)[0-9][A-Za-z0-9.+_-]*',
+                  r'\g<1>9.1.1',
+                  text
+              )
+              agp_updates += n
+
+              text, n = re.subn(
+                  r'(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[0-9][A-Za-z0-9.+_-]*',
+                  r'\g<1>2.2.10',
+                  text
+              )
+              kgp_updates += n
+
+              # Android Plugin DSL.
+              text, n = re.subn(
+                  r'(id\s*\(?\s*["\']com\.android\.[^"\']+["\']\s*\)?\s*version\s*["\'])[^"\']+(["\'])',
+                  r'\g<1>9.1.1\2',
+                  text
+              )
+              agp_updates += n
+
+              # Kotlin Plugin DSL.
+              text, n = re.subn(
+                  r'(id\s*\(?\s*["\']org\.jetbrains\.kotlin\.[^"\']+["\']\s*\)?\s*version\s*["\'])[^"\']+(["\'])',
+                  r'\g<1>2.2.10\2',
+                  text
+              )
+              kgp_updates += n
+
+              # Sintaxe kotlin("android").
+              text, n = re.subn(
+                  r'(kotlin\(\s*["\']android["\']\s*\)\s*version\s*["\'])[^"\']+(["\'])',
+                  r'\g<1>2.2.10\2',
+                  text
+              )
+              kgp_updates += n
+
+              # Versões declaradas em propriedades Gradle.
+              text, n = re.subn(
+                  r'(?m)^(\s*(?:agp|agpVersion|agp_version|androidGradlePluginVersion)\s*=\s*["\'])[^"\']+(["\'])',
+                  r'\g<1>9.1.1\2',
+                  text
+              )
+              agp_updates += n
+
+              text, n = re.subn(
+                  r'(?m)^(\s*(?:kotlin|kotlinVersion|kotlin_version|kotlinPluginVersion)\s*=\s*["\'])[^"\']+(["\'])',
+                  r'\g<1>2.2.10\2',
+                  text
+              )
+              kgp_updates += n
+
+              # Atualizar versões referenciadas em libs.versions.toml.
+              if path.suffix == ".toml":
+                  section = ""
+                  output = []
+
+                  for line in text.splitlines(keepends=True):
+                      match = re.match(r"^\s*\[([^\]]+)\]", line)
+
+                      if match:
+                          section = match.group(1).strip()
+
+                      if section == "versions":
+                          key_match = re.match(
+                              r"^\s*([A-Za-z0-9_.-]+)\s*=",
+                              line
+                          )
+
+                          if key_match:
+                              key = key_match.group(1)
+
+                              if key in agp_refs:
+                                  line, n = re.subn(
+                                      r'(=\s*["\'])[^"\']+(["\'])',
+                                      r'\g<1>9.1.1\2',
+                                      line,
+                                      count=1
+                                  )
+                                  agp_updates += n
+
+                              if key in kgp_refs:
+                                  line, n = re.subn(
+                                      r'(=\s*["\'])[^"\']+(["\'])',
+                                      r'\g<1>2.2.10\2',
+                                      line,
+                                      count=1
+                                  )
+                                  kgp_updates += n
+
+                              if key in (
+                                  "compileSdk",
+                                  "compileSdkVersion",
+                                  "compile_sdk"
+                              ):
+                                  line, n = re.subn(
+                                      r'(=\s*["\']?)36(["\']?)',
+                                      r'\g<1>37\2',
+                                      line
+                                  )
+                                  sdk_updates += n
+
+                      output.append(line)
+
+                  text = "".join(output)
+
+              # Atualizar compileSdk literal.
+              text, n = re.subn(
+                  r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(["\']?)36(["\']?)',
+                  r'\g<1>\g<2>37\3',
+                  text
+              )
+              sdk_updates += n
+
+              text, n = re.subn(
+                  r'(?m)^(\s*ext\.compileSdkVersion\s*=\s*)36\b',
+                  r'\g<1>37',
+                  text
+              )
+              sdk_updates += n
+
+              if text != original:
+                  path.write_text(text, encoding="utf-8")
+
+          # Atualizar também o Gradle Wrapper.
+          wrapper = root / "gradle" / "wrapper" / "gradle-wrapper.properties"
+
+          if wrapper.exists():
+              wrapper_text = wrapper.read_text(encoding="utf-8")
+
+              new_text, count = re.subn(
+                  r'gradle-[0-9.]+-(bin|all)\.zip',
+                  r'gradle-9.3.1-\1.zip',
+                  wrapper_text
+              )
+
+              if not count:
+                  raise SystemExit(
+                      "Não foi possível atualizar o Gradle Wrapper."
+                  )
+
+              wrapper.write_text(new_text, encoding="utf-8")
+
+          if agp_updates == 0:
+              raise SystemExit(
+                  "Versão do Android Gradle Plugin não identificada. "
+                  "Compilação interrompida."
+              )
+
+          all_text = "\n".join(
+              p.read_text(encoding="utf-8", errors="ignore")
+              for p in files
+          )
+
+          has_external_kotlin = bool(re.search(
+              r'org\.jetbrains\.kotlin\.android|kotlin-android|'
+              r'org\.jetbrains\.kotlin:kotlin-gradle-plugin|'
+              r'kotlin\(["\']android["\']\)',
+              all_text
+          ))
+
+          if has_external_kotlin and kgp_updates == 0:
+              raise SystemExit(
+                  "Versão do Kotlin Gradle Plugin não identificada. "
+                  "Compilação interrompida."
+              )
+
+          if sdk_updates == 0:
+              sdk37 = any(re.search(
+                  r'\bcompileSdk(?:Version)?\s*(?:=\s*)?["\']?37\b',
+                  p.read_text(encoding="utf-8", errors="ignore")
+              ) for p in files)
+
+              if not sdk37:
+                  raise SystemExit(
+                      "Não foi possível confirmar compileSdk 37."
+                  )
+
+          print("Atualizações AGP:", agp_updates)
+          print("Atualizações Kotlin:", kgp_updates)
+          print("Atualizações SDK:", sdk_updates)
+          print("AGP 9.1.1 / Gradle 9.3.1 / API 37 configurados.")
+          PY
+
+      - name: Configurar AndroidX e compatibilidade AGP 9
         shell: bash
         run: |
           set -euo pipefail
 
           PROPERTIES="$PROJECT_DIR/gradle.properties"
-
           touch "$PROPERTIES"
 
           set_property() {
             KEY="$1"
             VALUE="$2"
 
-            if grep -qE "^[[:space:]]*${KEY}[[:space:]]*=" "$PROPERTIES"; then
+            if grep -qE "^[[:space:]]*$KEY[[:space:]]*=" "$PROPERTIES"; then
               sed -i -E \
-                "s|^[[:space:]]*${KEY}[[:space:]]*=.*|${KEY}=${VALUE}|" \
+                "s|^[[:space:]]*$KEY[[:space:]]*=.*|$KEY=$VALUE|" \
                 "$PROPERTIES"
             else
-              echo "${KEY}=${VALUE}" >> "$PROPERTIES"
+              echo "$KEY=$VALUE" >> "$PROPERTIES"
             fi
           }
 
           set_property "android.useAndroidX" "true"
           set_property "android.enableJetifier" "false"
 
-          echo "Configuração AndroidX:"
+          # Compatibilidade temporária com o plugin Kotlin externo.
+          set_property "android.builtInKotlin" "false"
+          set_property "android.newDsl" "false"
+
+          echo "Propriedades Gradle:"
           cat "$PROPERTIES"
 
-      - name: Corrigir configuração Kotlin
+      - name: Corrigir target JVM Kotlin
         shell: bash
         run: |
           set -euo pipefail
 
           python3 - "$BUILD_FILE" <<'PY'
-          import pathlib
+          from pathlib import Path
           import re
           import sys
 
-          path = pathlib.Path(sys.argv[1])
+          path = Path(sys.argv[1])
           content = path.read_text(encoding="utf-8")
 
           old = re.compile(
               r'^[ \t]*kotlinOptions[ \t]*\{[ \t]*'
-              r'jvmTarget[ \t]*=[ \t]*["\']17["\'][ \t]*'
+              r'jvmTarget[ \t]*=[ \t]*["\']17[" \t]*'
               r'\}[ \t]*;?[ \t]*$',
               re.MULTILINE
           )
@@ -187,11 +429,9 @@ jobs:
                       f"Esperada uma configuração antiga; encontradas {count}."
                   )
 
-              print("kotlinOptions antigo removido.")
-
           elif re.search(r'kotlinOptions\s*\{', content):
               raise SystemExit(
-                  "kotlinOptions possui formato diferente."
+                  "kotlinOptions em formato não reconhecido."
               )
 
           if not re.search(
@@ -209,15 +449,13 @@ jobs:
           }
           """
 
-              print("JVM 17 configurado em compilerOptions.")
-          else:
-              print("compilerOptions já configurado.")
-
           if re.search(r'kotlinOptions\s*\{', content):
-              raise SystemExit("kotlinOptions antigo ainda existe.")
+              raise SystemExit(
+                  "Configuração kotlinOptions antiga ainda existe."
+              )
 
           path.write_text(content, encoding="utf-8")
-          print("Configuração Kotlin finalizada.")
+          print("Target JVM 17 configurado.")
           PY
 
       - name: Configurar repositório JitPack
@@ -229,77 +467,69 @@ jobs:
 
           cat > "$INIT_SCRIPT" <<'GRADLE'
           gradle.settingsEvaluated { settings ->
+              def repos = settings.dependencyResolutionManagement.repositories
 
-              def addJitPack = { repositories ->
-                  if (repositories.findByName("JitPack") == null) {
-                      repositories.maven {
-                          name = "JitPack"
-                          url = "https://jitpack.io"
-                      }
+              if (repos.findByName("JitPack") == null) {
+                  repos.maven {
+                      name = "JitPack"
+                      url = "https://jitpack.io"
                   }
               }
 
-              def mode = settings
-                  .dependencyResolutionManagement
-                  .repositoriesMode
-                  .get()
-                  .toString()
-
-              println("Gradle repository mode: ${mode}")
-
-              if (mode.endsWith("PREFER_PROJECT")) {
-                  gradle.allprojects { project ->
-                      addJitPack(project.repositories)
-                  }
-              } else {
-                  addJitPack(
-                      settings.dependencyResolutionManagement.repositories
-                  )
-              }
-
-              println("JitPack configurado: https://jitpack.io")
+              println("JitPack configurado para dependências ADB.")
           }
           GRADLE
 
-          echo "Script JitPack preparado."
-
-      - name: Configurar Gradle
+      - name: Configurar Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: ${{ steps.source.outputs.gradle_version }}
+          gradle-version: "9.3.1"
           cache-disabled: true
+
+      - name: Verificar versões
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle --version
+
+          echo "Verificando compileSdk 37:"
+
+          grep -R -nE \
+            'compileSdk(Version)?[[:space:]]*(=)?[[:space:]]*37' \
+            "$PROJECT_DIR" \
+            --include='*.gradle' \
+            --include='*.gradle.kts' \
+            --exclude-dir=build \
+            --exclude-dir=.gradle || true
+
+          echo "Verificando plugins:"
+
+          grep -R -nE '9\.1\.1|2\.2\.10' \
+            "$PROJECT_DIR" \
+            --include='*.gradle' \
+            --include='*.gradle.kts' \
+            --include='*.toml' \
+            --exclude-dir=build \
+            --exclude-dir=.gradle || true
 
       - name: Compilar APK
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
 
           cd "$PROJECT_DIR"
 
-          for attempt in 1 2 3; do
-            echo "Tentativa $attempt de 3"
+          gradle \
+            --init-script "$PROJECT_DIR/jitpack.init.gradle" \
+            --no-daemon \
+            --stacktrace \
+            --console=plain \
+            --no-configuration-cache \
+            --refresh-dependencies \
+            :app:assembleDebug
 
-            if gradle \
-              --init-script "$PROJECT_DIR/jitpack.init.gradle" \
-              --no-daemon \
-              --stacktrace \
-              --console=plain \
-              --no-configuration-cache \
-              --refresh-dependencies \
-              :app:assembleDebug; then
-
-              echo "Compilação concluída!"
-              exit 0
-            fi
-
-            if [ "$attempt" -lt 3 ]; then
-              echo "Nova tentativa em 15 segundos."
-              sleep 15
-            fi
-          done
-
-          echo "::error::Falha após três tentativas."
-          exit 1
+          echo "Compilação Gradle concluída."
 
       - name: Verificar APK
         shell: bash
@@ -315,10 +545,7 @@ jobs:
 
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
-          echo "APK encontrado:"
           ls -lh "$APK"
-
-          echo "SHA256:"
           sha256sum "$APK"
 
       - name: Disponibilizar APK
