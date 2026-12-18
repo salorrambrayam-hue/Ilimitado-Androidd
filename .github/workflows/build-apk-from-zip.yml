@@ -45,7 +45,7 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Encontrar e validar versão mais recente
+      - name: Encontrar e validar projeto
         id: source
         shell: bash
         run: |
@@ -54,16 +54,13 @@ jobs:
           ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.0.8-restricao-apps-na-performance.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::ZIP da versão mais recente não encontrado."
+            echo "::error::ZIP mais recente não encontrado."
             exit 1
           fi
-
-          echo "Versão selecionada: $ZIP_FILE"
 
           unzip -t "$ZIP_FILE"
 
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
-
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
 
@@ -90,23 +87,19 @@ jobs:
           fi
 
           if [ ! -f "$BUILD_FILE" ]; then
-            echo "::error::Arquivo Gradle do módulo app não encontrado."
+            echo "::error::Gradle do módulo app não encontrado."
             exit 1
           fi
 
-          if ! grep -Eq \
-            'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' \
-            "$BUILD_FILE"; then
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE" || {
             echo "::error::versionName precisa ser 1.0.8."
             exit 1
-          fi
+          }
 
-          if ! grep -Eq \
-            'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' \
-            "$BUILD_FILE"; then
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE" || {
             echo "::error::versionCode precisa ser 17."
             exit 1
-          fi
+          }
 
           WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
@@ -120,15 +113,81 @@ jobs:
             "$WRAPPER" | head -n 1)"
 
           if [ -z "$GRADLE_VERSION" ]; then
-            echo "::error::Versão do Gradle não identificada."
+            echo "::error::Versão Gradle não identificada."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "Projeto validado: ILIMITADO 1.0.8"
-          echo "VersionCode: 17"
+          echo "Projeto ILIMITADO 1.0.8 validado."
+          echo "VersionCode 17 confirmado."
+
+      - name: Corrigir configuração Kotlin
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - "$BUILD_FILE" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          content = path.read_text(encoding="utf-8")
+
+          old = re.compile(
+              r'^[ \t]*kotlinOptions[ \t]*\{[ \t]*'
+              r'jvmTarget[ \t]*=[ \t]*["\']17["\'][ \t]*'
+              r'\}[ \t]*;?[ \t]*$',
+              re.MULTILINE
+          )
+
+          if old.search(content):
+              content, count = old.subn("", content)
+
+              if count != 1:
+                  raise SystemExit(
+                      f"Esperada uma configuração antiga; encontradas {count}."
+                  )
+
+              print("Configuração kotlinOptions antiga removida.")
+
+          elif re.search(r'kotlinOptions\s*\{', content):
+              raise SystemExit(
+                  "Existe kotlinOptions com formato diferente. "
+                  "Correção automática interrompida para evitar alteração incorreta."
+              )
+          else:
+              print("Nenhum kotlinOptions antigo encontrado.")
+
+          if not re.search(r'kotlin\s*\{\s*compilerOptions\s*\{', content):
+              content = content.rstrip() + """
+
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(
+                      org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+                  )
+              }
+          }
+          """
+
+              print("compilerOptions JVM 17 adicionado.")
+
+          else:
+              print("compilerOptions já configurado.")
+
+          if re.search(r'kotlinOptions\s*\{', content):
+              raise SystemExit("Ainda existe kotlinOptions no arquivo.")
+
+          path.write_text(content, encoding="utf-8")
+          print("Arquivo Gradle corrigido.")
+          PY
+
+          echo "Verificando configuração:"
+          tail -n 15 "$BUILD_FILE"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -159,6 +218,7 @@ jobs:
             fi
 
             if [ "$attempt" -lt 3 ]; then
+              echo "Nova tentativa em 15 segundos."
               sleep 15
             fi
           done
@@ -180,10 +240,7 @@ jobs:
 
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
-          echo "APK encontrado:"
           ls -lh "$APK"
-
-          echo "SHA256:"
           sha256sum "$APK"
 
       - name: Disponibilizar APK
