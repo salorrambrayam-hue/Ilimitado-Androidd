@@ -100,6 +100,27 @@ jobs:
             exit 1
           fi
 
+          # Kadb 2.1.5 declara minCompileSdk 37 em seu AAR metadata.
+          # O projeto original usa API 36; elevamos apenas compileSdk (não targetSdk
+          # nem minSdk) para satisfazer a biblioteca sem alterar o comportamento do app.
+          if grep -RqsE 'com\.flyfishxu:kadb-android:2\.1\.5' \
+              "$PROJECT_DIR" --include='*.gradle' --include='*.gradle.kts'; then
+            COMPILE_SDK=37
+            python3 - "$BUILD_FILE" <<'PYBUILD'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)36(\b)',
+              r'\g<1>37\2', s, count=1
+          )
+          if count != 1:
+              raise SystemExit("Não foi possível atualizar compileSdk 36 para 37 com segurança.")
+          p.write_text(updated, encoding="utf-8")
+          print("compileSdk atualizado para 37 por exigência do Kadb 2.1.5.")
+          PYBUILD
+          fi
+
           WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ ! -s "$WRAPPER_PROPERTIES" ]; then
@@ -232,6 +253,14 @@ jobs:
           set -euo pipefail
           PROPERTIES_FILE="$PROJECT_DIR/gradle.properties"
           touch "$PROPERTIES_FILE"
+
+          # AGP 8.9.1 ainda recomenda API 36; permite compilar com API 37,
+          # exigida pelo metadata do Kadb 2.1.5, sem trocar o plugin às cegas.
+          if grep -qE '^[[:space:]]*android\.suppressUnsupportedCompileSdk[[:space:]]*=' "$PROPERTIES_FILE"; then
+            sed -i -E 's/^[[:space:]]*android\.suppressUnsupportedCompileSdk[[:space:]]*=.*/android.suppressUnsupportedCompileSdk=37/' "$PROPERTIES_FILE"
+          else
+            printf '\nandroid.suppressUnsupportedCompileSdk=37\n' >> "$PROPERTIES_FILE"
+          fi
 
           if grep -qE '^[[:space:]]*android\.useAndroidX[[:space:]]*=' "$PROPERTIES_FILE"; then
             sed -i -E 's/^[[:space:]]*android\.useAndroidX[[:space:]]*=.*/android.useAndroidX=true/' "$PROPERTIES_FILE"
