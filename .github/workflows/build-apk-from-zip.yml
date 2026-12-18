@@ -124,6 +124,34 @@ jobs:
           echo "Projeto ILIMITADO 1.0.8 validado."
           echo "VersionCode 17 confirmado."
 
+      - name: Habilitar AndroidX
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PROPERTIES="$PROJECT_DIR/gradle.properties"
+
+          touch "$PROPERTIES"
+
+          set_property() {
+            KEY="$1"
+            VALUE="$2"
+
+            if grep -qE "^[[:space:]]*${KEY}[[:space:]]*=" "$PROPERTIES"; then
+              sed -i -E \
+                "s|^[[:space:]]*${KEY}[[:space:]]*=.*|${KEY}=${VALUE}|" \
+                "$PROPERTIES"
+            else
+              echo "${KEY}=${VALUE}" >> "$PROPERTIES"
+            fi
+          }
+
+          set_property "android.useAndroidX" "true"
+          set_property "android.enableJetifier" "true"
+
+          echo "Configuração AndroidX:"
+          cat "$PROPERTIES"
+
       - name: Corrigir configuração Kotlin
         shell: bash
         run: |
@@ -156,8 +184,8 @@ jobs:
 
           elif re.search(r'kotlinOptions\s*\{', content):
               raise SystemExit(
-                  "Existe kotlinOptions com formato diferente. "
-                  "Correção automática interrompida para evitar alteração incorreta."
+                  "kotlinOptions possui formato diferente. "
+                  "Correção automática interrompida."
               )
           else:
               print("Nenhum kotlinOptions antigo encontrado.")
@@ -173,9 +201,7 @@ jobs:
               }
           }
           """
-
               print("compilerOptions JVM 17 adicionado.")
-
           else:
               print("compilerOptions já configurado.")
 
@@ -185,9 +211,6 @@ jobs:
           path.write_text(content, encoding="utf-8")
           print("Arquivo Gradle corrigido.")
           PY
-
-          echo "Verificando configuração:"
-          tail -n 15 "$BUILD_FILE"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -240,7 +263,10 @@ jobs:
 
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 
+          echo "APK encontrado:"
           ls -lh "$APK"
+
+          echo "SHA256:"
           sha256sum "$APK"
 
       - name: Disponibilizar APK
