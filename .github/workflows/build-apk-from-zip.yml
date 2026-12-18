@@ -58,9 +58,12 @@ jobs:
             exit 1
           fi
 
+          echo "ZIP selecionado: $ZIP_FILE"
+
           unzip -t "$ZIP_FILE"
 
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
+
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
 
@@ -91,15 +94,19 @@ jobs:
             exit 1
           fi
 
-          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' "$BUILD_FILE" || {
-            echo "::error::versionName precisa ser 1.0.8."
-            exit 1
-          }
+          grep -Eq \
+            'versionName[[:space:]]*=[[:space:]]*"1\.0\.8"|versionName[[:space:]]+"1\.0\.8"' \
+            "$BUILD_FILE" || {
+              echo "::error::versionName precisa ser 1.0.8."
+              exit 1
+            }
 
-          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' "$BUILD_FILE" || {
-            echo "::error::versionCode precisa ser 17."
-            exit 1
-          }
+          grep -Eq \
+            'versionCode[[:space:]]*=[[:space:]]*17|versionCode[[:space:]]+17' \
+            "$BUILD_FILE" || {
+              echo "::error::versionCode precisa ser 17."
+              exit 1
+            }
 
           WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
@@ -121,7 +128,7 @@ jobs:
           echo "BUILD_FILE=$BUILD_FILE" >> "$GITHUB_ENV"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "Projeto ILIMITADO 1.0.8 validado."
+          echo "ILIMITADO 1.0.8 validado."
           echo "VersionCode 17 confirmado."
 
       - name: Habilitar AndroidX
@@ -149,7 +156,7 @@ jobs:
           set_property "android.useAndroidX" "true"
           set_property "android.enableJetifier" "true"
 
-          echo "Configuração AndroidX:"
+          echo "AndroidX habilitado."
           cat "$PROPERTIES"
 
       - name: Corrigir configuração Kotlin
@@ -180,17 +187,17 @@ jobs:
                       f"Esperada uma configuração antiga; encontradas {count}."
                   )
 
-              print("Configuração kotlinOptions antiga removida.")
+              print("kotlinOptions antigo removido.")
 
           elif re.search(r'kotlinOptions\s*\{', content):
               raise SystemExit(
-                  "kotlinOptions possui formato diferente. "
-                  "Correção automática interrompida."
+                  "kotlinOptions possui formato diferente."
               )
-          else:
-              print("Nenhum kotlinOptions antigo encontrado.")
 
-          if not re.search(r'kotlin\s*\{\s*compilerOptions\s*\{', content):
+          if not re.search(
+              r'kotlin\s*\{\s*compilerOptions\s*\{',
+              content
+          ):
               content = content.rstrip() + """
 
           kotlin {
@@ -201,16 +208,61 @@ jobs:
               }
           }
           """
-              print("compilerOptions JVM 17 adicionado.")
+
+              print("JVM 17 configurado em compilerOptions.")
           else:
               print("compilerOptions já configurado.")
 
           if re.search(r'kotlinOptions\s*\{', content):
-              raise SystemExit("Ainda existe kotlinOptions no arquivo.")
+              raise SystemExit("kotlinOptions antigo ainda existe.")
 
           path.write_text(content, encoding="utf-8")
-          print("Arquivo Gradle corrigido.")
+          print("Configuração Kotlin finalizada.")
           PY
+
+      - name: Configurar repositório JitPack
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          INIT_SCRIPT="$PROJECT_DIR/jitpack.init.gradle"
+
+          cat > "$INIT_SCRIPT" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+
+              def addJitPack = { repositories ->
+                  if (repositories.findByName("JitPack") == null) {
+                      repositories.maven {
+                          name = "JitPack"
+                          url = "https://jitpack.io"
+                      }
+                  }
+              }
+
+              def mode = settings
+                  .dependencyResolutionManagement
+                  .repositoriesMode
+                  .get()
+                  .toString()
+
+              println("Gradle repository mode: ${mode}")
+
+              if (mode.endsWith("PREFER_PROJECT")) {
+                  gradle.allprojects { project ->
+                      addJitPack(project.repositories)
+                  }
+              } else {
+                  addJitPack(
+                      settings.dependencyResolutionManagement.repositories
+                  )
+              }
+
+              println("JitPack configurado: https://jitpack.io")
+          }
+          GRADLE
+
+          echo "Script JitPack preparado."
+          echo "Origem: https://jitpack.io"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -229,6 +281,7 @@ jobs:
             echo "Tentativa $attempt de 3"
 
             if gradle \
+              --init-script "$PROJECT_DIR/jitpack.init.gradle" \
               --no-daemon \
               --stacktrace \
               --console=plain \
