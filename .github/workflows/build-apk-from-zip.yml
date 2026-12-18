@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - ADB e Diagnóstico
+name: Build ILIMITADO APK 1.1.2 - ADB, Diagnóstico e Desempenho fixo
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 para Android 13-16
+    name: Compilar ILIMITADO 1.1.2 (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -110,6 +110,7 @@ jobs:
           BATTERY="app/src/main/java/com/ilimitado/optimizer/BatterySaverManager.kt"
           APP_STANDBY="app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt"
           TOUCH="app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt"
+          FIXED_PERFORMANCE="app/src/main/java/com/ilimitado/optimizer/FixedPerformanceManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
@@ -169,6 +170,17 @@ jobs:
           ! grep -Fq 'Restaurando as configurações originais do toque' "$MAIN"
           grep -Fq 'Perfil de toque DESATIVADO e confirmado' "$MAIN"
           grep -Fq 'Melhorar toque' "$MAIN"
+          test -s "$FIXED_PERFORMANCE"
+          grep -Fq 'cmd power set-fixed-performance-mode-enabled true' "$FIXED_PERFORMANCE"
+          grep -Fq 'cmd power set-fixed-performance-mode-enabled false' "$FIXED_PERFORMANCE"
+          grep -Fq 'power hal aidl is not implemented' "$FIXED_PERFORMANCE"
+          grep -Fq 'FixedPerformanceManager.apply(applicationContext, enable)' "$MAIN"
+          grep -Fq 'result.commandSucceeded' "$MAIN"
+          grep -Fq 'result.supported == false' "$MAIN"
+          grep -Fq 'Não foi possível confirmar a compatibilidade.' "$MAIN"
+          grep -Fq 'Desempenho da CPU' "$MAIN"
+          grep -Fq 'Compatibilidade confirmada' "$MAIN"
+          grep -Fq 'Dispositivo sem suporte' "$MAIN"
           ! grep -Fq 'Restrição em segundo plano:' "$MAIN"
           ! grep -Fq 'Gerenciamento adaptativo:' "$MAIN"
           ! grep -Fq 'Economia durante inatividade:' "$MAIN"
@@ -185,7 +197,7 @@ jobs:
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; economia de bateria, restrição de apps, perfis fixos de toque, limpeza ADB e diagnóstico conferidos."
+          echo "Versão preservada; modo de desempenho fixo, economia de bateria, restrição de apps, perfis fixos de toque, limpeza ADB e diagnóstico conferidos."
 
       - name: Compilar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
