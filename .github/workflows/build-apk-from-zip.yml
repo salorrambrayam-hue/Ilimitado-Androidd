@@ -226,6 +226,22 @@ jobs:
               print(f"{number:02d}: {line}")
           PY
 
+      - name: Ativar suporte AndroidX
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROPERTIES_FILE="$PROJECT_DIR/gradle.properties"
+          touch "$PROPERTIES_FILE"
+
+          if grep -qE '^[[:space:]]*android\.useAndroidX[[:space:]]*=' "$PROPERTIES_FILE"; then
+            sed -i -E 's/^[[:space:]]*android\.useAndroidX[[:space:]]*=.*/android.useAndroidX=true/' "$PROPERTIES_FILE"
+          else
+            printf '\nandroid.useAndroidX=true\n' >> "$PROPERTIES_FILE"
+          fi
+
+          echo "Configuração AndroidX aplicada:"
+          grep -n '^android.useAndroidX=' "$PROPERTIES_FILE"
+
       - name: Verificar Java e Gradle
         shell: bash
         run: |
