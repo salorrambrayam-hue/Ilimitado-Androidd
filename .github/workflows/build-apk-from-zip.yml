@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Ícones, ADB, Performance, Wi-Fi, Freezer e Manutenção
+name: Build ILIMITADO APK 1.1.2 - Correção Wi-Fi (18)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 - Correção Wi-Fi (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -212,6 +212,12 @@ jobs:
           grep -Fq '$KEY_PRIVATE_DNS_SPECIFIER $CLOUDFLARE_HOSTNAME' "$WIFI"
           grep -Fq 'private const val CLOUDFLARE_HOSTNAME = "cloudflare-dns.com"' "$WIFI"
           grep -Fq 'cmd wifi is-verbose-logging' "$WIFI"
+          # A correção 18 aceita tanto a resposta curta quanto a frase completa do Android.
+          grep -Fq 'output == "enabled" || output.endsWith(" enabled")' "$WIFI"
+          grep -Fq 'output == "disabled" || output.endsWith(" disabled")' "$WIFI"
+          grep -Fq 'Resposta inesperada ao consultar os registros detalhados do Wi-Fi' "$WIFI"
+          grep -Fq 'Não existe um backup anterior do ILIMITADO' "$WIFI"
+          grep -Fq 'after.verboseLogging == original.verboseLogging' "$WIFI"
           grep -Fq 'settings delete global $key' "$WIFI"
           grep -Fq 'cmd wifi set-verbose-logging $verbose' "$WIFI"
           grep -Fq 'restoreCommands(original)' "$WIFI"
