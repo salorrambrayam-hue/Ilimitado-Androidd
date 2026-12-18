@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - DNS separado (21)
+name: Build ILIMITADO APK 1.1.2 - DNS separado com explicações (23)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 - DNS separado (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 - DNS com explicações (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -235,6 +235,8 @@ jobs:
           grep -Fq 'c.addView(privateDnsPanel()' "$MAIN"
           grep -Fq 'DNS privado' "$MAIN"
           grep -Fq 'Automático do celular' "$MAIN"
+          grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
+          grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora e tenta criptografar as consultas quando há suporte.' "$MAIN"
           grep -Fq 'R.drawable.ic_dns' "$MAIN"
           test -s app/src/main/res/drawable/ic_dns.xml
           grep -Fq '<vector' app/src/main/res/drawable/ic_dns.xml
@@ -359,12 +361,4 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
           cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.2-Android-13-ao-16.apk"
           (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.2-Android-13-ao-16.apk > ILIMITADO-1.1.2-Android-13-ao-16.apk.sha256)
-          ls -lh "$GITHUB_WORKSPACE/apk-release"
-
-      - name: Publicar APK como artefato
-        uses: actions/upload-artifact@v4
-        with:
-          name: ILIMITADO-1.1.2-Android-13-ao-16
-          path: apk-release/
-          if-no-files-found: error
-          retention-days: 14
+          l
