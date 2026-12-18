@@ -1,10 +1,13 @@
-name: Build ILIMITADO APK
+name: Build ILIMITADO APK 1.0.6
 
 on:
   workflow_dispatch:
   push:
     paths:
       - "ILIMITADO-fonte-atual.zip"
+      - "ilimitado-corrigido.zip"
+      - "ILIMITADO-fonte-melhorado-1.0.5.zip"
+      - "ILIMITADO-1.0.1-void-safety.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -33,17 +36,16 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Aceitar licenças e instalar SDK 36
+      - name: Aceitar licenças do Android
         shell: bash
         run: |
           set -euo pipefail
+          yes | sdkmanager --licenses || true
 
-          # O sdkmanager pode fechar o pipe antes do comando yes.
-          # Desativamos pipefail somente durante a aceitação das licenças.
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-
+      - name: Instalar ferramentas Android
+        shell: bash
+        run: |
+          set -euo pipefail
           sdkmanager \
             "platform-tools" \
             "platforms;android-36" \
@@ -55,74 +57,91 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-fonte-atual.zip"
-          SOURCE_DIR="$GITHUB_WORKSPACE/source"
+          ZIP_FILE=""
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERRO: não encontrei ILIMITADO-fonte-atual.zip na raiz do repositório."
+          for candidate in \
+            "ILIMITADO-fonte-atual.zip" \
+            "ilimitado-corrigido.zip" \
+            "ILIMITADO-fonte-melhorado-1.0.5.zip" \
+            "ILIMITADO-1.0.1-void-safety.zip"
+          do
+            if [ -f "$GITHUB_WORKSPACE/$candidate" ]; then
+              ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERRO: nenhum ZIP de código-fonte foi encontrado."
+            echo "Coloque um dos ZIPs previstos na raiz do repositório."
             exit 1
           fi
 
+          echo "ZIP selecionado: $ZIP_FILE"
+
+          SOURCE_DIR="$GITHUB_WORKSPACE/source"
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
 
           mapfile -t SETTINGS_FILES < <(
             find "$SOURCE_DIR" -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              \( -name settings.gradle \
+              -o -name settings.gradle.kts \) \
+              -not -path "*/.gradle/*" \
               -print
           )
 
           if [ "${#SETTINGS_FILES[@]}" -ne 1 ]; then
-            echo "ERRO: esperado exatamente um settings.gradle ou settings.gradle.kts no ZIP."
-            printf 'Encontrados: %s\n' "${SETTINGS_FILES[@]:-nenhum}"
+            echo "ERRO: esperado exatamente um arquivo settings.gradle."
+            printf '%s\n' "${SETTINGS_FILES[@]:-nenhum}"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
-          WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ ! -f "$WRAPPER_PROPERTIES" ]; then
-            echo "ERRO: gradle/wrapper/gradle-wrapper.properties não encontrado."
-            exit 1
-          fi
 
           if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
              [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERRO: configuração Gradle do módulo app não encontrada."
+            echo "ERRO: módulo app não encontrado."
             exit 1
           fi
 
-          # O ZIP pode não trazer gradlew. Instalamos a versão declarada
-          # em gradle-wrapper.properties, sem alterar os arquivos do projeto.
-          GRADLE_VERSION="$(sed -nE \
-            's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
-            "$WRAPPER_PROPERTIES" | head -n 1)"
+          WRAPPER_PROPERTIES="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+
+          if [ ! -f "$WRAPPER_PROPERTIES" ]; then
+            echo "ERRO: gradle-wrapper.properties não encontrado."
+            exit 1
+          fi
+
+          GRADLE_VERSION="$(
+            sed -nE \
+              's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
+              "$WRAPPER_PROPERTIES" | head -n 1
+          )"
 
           if [ -z "$GRADLE_VERSION" ]; then
-            echo "ERRO: não foi possível ler a versão do Gradle do projeto."
+            echo "ERRO: não foi possível identificar a versão do Gradle."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "GRADLE_VERSION=$GRADLE_VERSION" >> "$GITHUB_ENV"
+          echo "gradle-version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "Projeto encontrado: $PROJECT_DIR"
-          echo "Gradle do projeto: $GRADLE_VERSION"
+          echo "Projeto: $PROJECT_DIR"
+          echo "Gradle: $GRADLE_VERSION"
 
-      - name: Instalar versão do Gradle do projeto
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          gradle-version: ${{ steps.source.outputs.gradle-version }}
 
-      - name: Compilar aplicativo
+      - name: Compilar APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Verificar APK gerado
-        id: apk
+      - name: Verificar APK
         shell: bash
         run: |
           set -euo pipefail
@@ -130,18 +149,17 @@ jobs:
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -s "$APK_PATH" ]; then
-            echo "ERRO: a compilação não gerou o APK esperado: $APK_PATH"
+            echo "ERRO: o APK não foi gerado."
             exit 1
           fi
 
-          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
-          echo "APK_SIZE=$(du -h "$APK_PATH" | cut -f1)" >> "$GITHUB_ENV"
+          echo "APK gerado com sucesso:"
           ls -lh "$APK_PATH"
 
-      - name: Publicar APK para download
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-debug-apk
-          path: ${{ env.APK_PATH }}
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
