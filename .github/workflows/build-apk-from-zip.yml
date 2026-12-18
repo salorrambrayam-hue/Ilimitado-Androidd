@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - DNS explicado (24)
+name: Build ILIMITADO APK 1.1.2 - Sobre o criador (26)
 
 on:
   workflow_dispatch:
@@ -120,7 +120,21 @@ jobs:
           grep -Fq 'settings put global $KEY_SCAN_ALWAYS 1' "$WIFI"
           grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
           grep -Fq 'cmd wifi set-verbose-logging enabled' "$WIFI"
-          echo "Projeto ILIMITADO 1.1.2 validado."
+          grep -Fq 'private fun creatorView()' "$MAIN"
+          grep -Fq 'Shark' "$MAIN"
+          grep -Fq 'https://www.instagram.com/sharkw.x' "$MAIN"
+          grep -Fq 'https://www.tiktok.com/@sharkw.x' "$MAIN"
+          grep -Fq 'https://discord.gg/TsNjyJfUK' "$MAIN"
+          for ICON in ic_social_instagram ic_social_tiktok ic_social_discord; do
+            test -s "app/src/main/res/drawable/${ICON}.xml"
+            grep -Fq '<vector' "app/src/main/res/drawable/${ICON}.xml"
+          done
+          grep -Fq 'R.drawable.ic_social_instagram' "$MAIN"
+          grep -Fq 'R.drawable.ic_social_tiktok' "$MAIN"
+          grep -Fq 'R.drawable.ic_social_discord' "$MAIN"
+          test -s app/src/main/res/drawable/ic_nav_creator.xml
+          grep -Fq '<vector' app/src/main/res/drawable/ic_nav_creator.xml
+          echo "Projeto ILIMITADO 1.1.2 validado: DNS, Wi-Fi e tela Sobre o criador (Shark e ícones das três redes) conferidos."
 
       - name: Compilar Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
