@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Ícones, ADB, Performance, Freezer e Manutenção
+name: Build ILIMITADO APK 1.1.2 - Ícones, ADB, Performance, Wi-Fi, Freezer e Manutenção
 
 on:
   workflow_dispatch:
@@ -136,6 +136,7 @@ jobs:
           FIXED_PERFORMANCE="app/src/main/java/com/ilimitado/optimizer/FixedPerformanceManager.kt"
           MAINTENANCE="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
           CACHED_FREEZER="app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt"
+          WIFI="app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
 
           # Protege contra a regressão que causou o erro de compilação anterior:
@@ -197,6 +198,32 @@ jobs:
           grep -Fq 'Congelamento de aplicativos em cache' "$MAIN"
           grep -Fq 'freezerControllerSupported' "$CACHED_FREEZER"
           grep -Fq 'Reinicie o aparelho para carregar a configuração nativa de inicialização' "$MAIN"
+          test -s "$WIFI"
+          grep -Fq 'private const val KEY_SCAN_ALWAYS = "wifi_scan_always_enabled"' "$WIFI"
+          grep -Fq 'private const val KEY_SCAN_THROTTLE = "wifi_scan_throttle_enabled"' "$WIFI"
+          grep -Fq '$KEY_SCAN_ALWAYS 0' "$WIFI"
+          grep -Fq '$KEY_SCAN_THROTTLE 1' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
+          grep -Fq 'private const val KEY_MOBILE_ALWAYS = "mobile_data_always_on"' "$WIFI"
+          grep -Fq '$KEY_MOBILE_ALWAYS 0' "$WIFI"
+          grep -Fq 'private const val KEY_PRIVATE_DNS_MODE = "private_dns_mode"' "$WIFI"
+          grep -Fq 'private const val KEY_PRIVATE_DNS_SPECIFIER = "private_dns_specifier"' "$WIFI"
+          grep -Fq '$KEY_PRIVATE_DNS_MODE hostname' "$WIFI"
+          grep -Fq '$KEY_PRIVATE_DNS_SPECIFIER $CLOUDFLARE_HOSTNAME' "$WIFI"
+          grep -Fq 'private const val CLOUDFLARE_HOSTNAME = "cloudflare-dns.com"' "$WIFI"
+          grep -Fq 'cmd wifi is-verbose-logging' "$WIFI"
+          grep -Fq 'settings delete global $key' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging $verbose' "$WIFI"
+          grep -Fq 'restoreCommands(original)' "$WIFI"
+          grep -Fq 'saveOriginal(appContext, before)' "$WIFI"
+          grep -Fq 'after.profileEnabled' "$WIFI"
+          grep -Fq 'after.globalValues == original.globalValues' "$WIFI"
+          grep -Fq 'wifiOptimizationPanel()' "$MAIN"
+          grep -Fq 'WifiOptimizationManager.apply(applicationContext, enable)' "$MAIN"
+          grep -Fq 'R.drawable.ic_wifi_optimization' "$MAIN"
+          test -s app/src/main/res/drawable/ic_wifi_optimization.xml
+          grep -Fq '<vector' app/src/main/res/drawable/ic_wifi_optimization.xml
+          ! grep -Fq 'one.one.one.one' "$WIFI"
           test -s "$TOUCH"
           grep -Fq 'Spec("secure", "long_press_timeout", "150", "350")' "$TOUCH"
           grep -Fq 'Spec("secure", "multi_press_timeout", "130", "300")' "$TOUCH"
@@ -272,7 +299,7 @@ jobs:
           ! grep -R -Fq 'sm fstrim' app/src/main
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, otimização, bateria, App Standby, congelamento de apps em cache (ativar/desativar), toque, diagnóstico e manutenção conferidos."
+          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (ativar/restaurar backup), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
 
       - name: Verificar compilação Kotlin do Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
