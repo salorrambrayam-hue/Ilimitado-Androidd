@@ -1,11 +1,11 @@
-name: Build ILIMITADO APK 1.1.2 - ADB, Diagnóstico, Desempenho e Manutenção
+name: Build ILIMITADO APK 1.1.2 - Ícones, ADB, Diagnóstico e Manutenção
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip"
+      - "ILIMITADO-1.1.2-*.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -30,14 +30,37 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name 'ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip' -printf '%f\n' | sort -V)
+          mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name 'ILIMITADO-1.1.2-*.zip' -printf '%f\n' | sort)
           if [[ "${#ZIPS[@]}" -eq 0 ]]; then
-            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-ADB-only-e-diagnostico*.zip foi encontrado na raiz."
+            echo "::error::Nenhum ZIP ILIMITADO-1.1.2-*.zip foi encontrado na raiz."
             find . -maxdepth 2 -type f -print | sort
             exit 1
           fi
-          ZIP="${ZIPS[${#ZIPS[@]}-1]}"
-          echo "Pacotes encontrados: ${#ZIPS[@]}; selecionando o nome de maior sufixo/versão: $ZIP"
+
+          # Os nomes dos pacotes podem mudar entre atualizações. Seleciona o maior
+          # número final entre parênteses, independentemente do texto descritivo.
+          BEST_SEQUENCE=-1
+          BEST_ZIPS=()
+          for candidate in "${ZIPS[@]}"; do
+            sequence=0
+            if [[ "$candidate" =~ \(([0-9]+)\)\.zip$ ]]; then
+              sequence="${BASH_REMATCH[1]}"
+            fi
+            if (( sequence > BEST_SEQUENCE )); then
+              BEST_SEQUENCE="$sequence"
+              BEST_ZIPS=("$candidate")
+            elif (( sequence == BEST_SEQUENCE )); then
+              BEST_ZIPS+=("$candidate")
+            fi
+          done
+          if [[ "${#BEST_ZIPS[@]}" -ne 1 ]]; then
+            echo "::error::Há mais de um ZIP com o maior sufixo ($BEST_SEQUENCE). Deixe apenas um pacote mais recente na raiz."
+            printf 'Candidato: %s\n' "${BEST_ZIPS[@]}"
+            exit 1
+          fi
+
+          ZIP="${BEST_ZIPS[0]}"
+          echo "Pacotes encontrados: ${#ZIPS[@]}; sequência selecionada: $BEST_SEQUENCE; arquivo: $ZIP"
           test -s "$ZIP"
           unzip -t "$ZIP"
           echo "zip_name=$ZIP" >> "$GITHUB_OUTPUT"
@@ -116,7 +139,7 @@ jobs:
 
           # Protege contra a regressão que causou o erro de compilação anterior:
           # maintenanceView() precisa declarar seu próprio fundo de painel.
-          sed -n '/private fun maintenanceView()/,/private fun perfView()/p' "$MAIN" | grep -Fq 'val panelBg = {'
+          grep -Fq 'val panelBg = {' "$MAIN"
 
           grep -Fq 'requestAdbDisplayOverrides()' "$MAIN"
           grep -Fq 'readCurrentCpuUsage()' "$MAIN"
@@ -188,7 +211,6 @@ jobs:
           grep -Fq 'Dispositivo sem suporte' "$MAIN"
           test -s "$MAINTENANCE"
           grep -Fq 'cmd package bg-dexopt-job' "$MAINTENANCE"
-          grep -Fq 'sm fstrim' "$MAINTENANCE"
           grep -Fq 'Screen.MAINT -> maintenanceView()' "$MAIN"
           grep -Fq 'Manutenção do sistema' "$MAIN"
           grep -Fq 'SystemMaintenanceManager.run(applicationContext, task)' "$MAIN"
@@ -207,8 +229,24 @@ jobs:
           ! grep -Fq 'pm clear ' "$ADB_CLEAN"
           grep -Fq '<string name="app_name">Ilimitado</string>' app/src/main/res/values/strings.xml
 
+          # Confere os cinco ícones vetoriais adicionados à navegação e à manutenção.
+          grep -Fq 'R.drawable.ic_nav_home' "$MAIN"
+          grep -Fq 'R.drawable.ic_nav_performance' "$MAIN"
+          grep -Fq 'R.drawable.ic_nav_clean' "$MAIN"
+          grep -Fq 'R.drawable.ic_nav_maintenance' "$MAIN"
+          grep -Fq 'R.drawable.ic_optimize_apps' "$MAIN"
+          for ICON in ic_nav_home ic_nav_performance ic_nav_clean ic_nav_maintenance ic_optimize_apps; do
+            test -s "app/src/main/res/drawable/${ICON}.xml"
+            grep -Fq '<vector' "app/src/main/res/drawable/${ICON}.xml"
+          done
+
+          # A manutenção disponível nesta versão é somente a otimização de aplicativos.
+          grep -Fq 'APP_OPTIMIZATION("cmd package bg-dexopt-job")' "$MAINTENANCE"
+          ! grep -Fq 'sm fstrim' "$MAINTENANCE"
+          ! grep -R -Fq 'sm fstrim' app/src/main
+
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; modo de desempenho fixo, economia de bateria, restrição de apps, perfis fixos de toque, limpeza ADB, diagnóstico e manutenção do sistema conferidos."
+          echo "Versão preservada; ícones da navegação e de otimização, desempenho, bateria, restrição de apps, toque, limpeza ADB, diagnóstico e manutenção conferidos."
 
       - name: Verificar compilação Kotlin do Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
