@@ -112,6 +112,13 @@ jobs:
           grep -Fq 'Override density:' "$MAIN"
           grep -Fq 'AdbCacheCleaner.trim' "$CLEAN"
           grep -Fq 'hasLegacyPairingIdentity' "$CLEAN"
+          grep -Fq 'CACHE ESTIMADO PARA LIMPEZA' "$CLEAN"
+          grep -Fq 'CONCEDER PERMISSÃO' "$CLEAN"
+          grep -Fq 'LIMPAR CACHE' "$CLEAN"
+          ! grep -Eqi 'Analisar cache dos aplicativos|APPS MEDIDOS|Ver Depuração sem fio|Cache por aplicativo' "$CLEAN"
+          ! grep -Fq 'Acesso rápido' "$MAIN"
+          grep -Fq '_adb-tls-connect._tcp.' app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt
+          grep -Fq 'fun saveEndpoint' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           grep -Fq 'pm trim-caches' "$ADB_CLEAN"
           grep -Fq 'uid=2000' "$ADB_CLEAN"
           grep -Fq 'Kadb.pair(host, pairingPort, pairingCode, name = "ILIMITADO")' \
