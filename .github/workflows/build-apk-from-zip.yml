@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Correção Wi-Fi (18)
+name: Build ILIMITADO APK 1.1.2 - Melhorar Wi-Fi (20)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 - Correção Wi-Fi (Android 13-16)
+    name: Compilar ILIMITADO 1.1.2 - Melhorar Wi-Fi (Android 13-16)
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -201,29 +201,22 @@ jobs:
           test -s "$WIFI"
           grep -Fq 'private const val KEY_SCAN_ALWAYS = "wifi_scan_always_enabled"' "$WIFI"
           grep -Fq 'private const val KEY_SCAN_THROTTLE = "wifi_scan_throttle_enabled"' "$WIFI"
-          grep -Fq '$KEY_SCAN_ALWAYS 0' "$WIFI"
-          grep -Fq '$KEY_SCAN_THROTTLE 1' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
           grep -Fq 'private const val KEY_MOBILE_ALWAYS = "mobile_data_always_on"' "$WIFI"
-          grep -Fq '$KEY_MOBILE_ALWAYS 0' "$WIFI"
-          grep -Fq 'private const val KEY_PRIVATE_DNS_MODE = "private_dns_mode"' "$WIFI"
-          grep -Fq 'private const val KEY_PRIVATE_DNS_SPECIFIER = "private_dns_specifier"' "$WIFI"
-          grep -Fq '$KEY_PRIVATE_DNS_MODE hostname' "$WIFI"
-          grep -Fq '$KEY_PRIVATE_DNS_SPECIFIER $CLOUDFLARE_HOSTNAME' "$WIFI"
-          grep -Fq 'private const val CLOUDFLARE_HOSTNAME = "cloudflare-dns.com"' "$WIFI"
+          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 0' "$WIFI"
+          grep -Fq 'settings put global $KEY_SCAN_THROTTLE 1' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
+          grep -Fq 'settings put global $KEY_MOBILE_ALWAYS 0' "$WIFI"
+          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 1' "$WIFI"
+          grep -Fq 'settings put global $KEY_SCAN_THROTTLE 0' "$WIFI"
+          grep -Fq 'cmd wifi set-verbose-logging enabled' "$WIFI"
+          grep -Fq 'settings put global $KEY_MOBILE_ALWAYS 1' "$WIFI"
+          ! grep -Eq 'private_dns_mode|private_dns_specifier|cloudflare-dns.com' "$WIFI"
+          ! grep -Eq 'SharedPreferences|saveOriginal|loadOriginal|restoreCommands|backup_saved|settings delete global' "$WIFI"
           grep -Fq 'cmd wifi is-verbose-logging' "$WIFI"
-          # A correção 18 aceita tanto a resposta curta quanto a frase completa do Android.
           grep -Fq 'output == "enabled" || output.endsWith(" enabled")' "$WIFI"
           grep -Fq 'output == "disabled" || output.endsWith(" disabled")' "$WIFI"
-          grep -Fq 'Resposta inesperada ao consultar os registros detalhados do Wi-Fi' "$WIFI"
-          grep -Fq 'Não existe um backup anterior do ILIMITADO' "$WIFI"
-          grep -Fq 'after.verboseLogging == original.verboseLogging' "$WIFI"
-          grep -Fq 'settings delete global $key' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging $verbose' "$WIFI"
-          grep -Fq 'restoreCommands(original)' "$WIFI"
-          grep -Fq 'saveOriginal(appContext, before)' "$WIFI"
+          grep -Fq 'after.profileDisabled' "$WIFI"
           grep -Fq 'after.profileEnabled' "$WIFI"
-          grep -Fq 'after.globalValues == original.globalValues' "$WIFI"
           grep -Fq 'wifiOptimizationPanel()' "$MAIN"
           grep -Fq 'WifiOptimizationManager.apply(applicationContext, enable)' "$MAIN"
           grep -Fq 'R.drawable.ic_wifi_optimization' "$MAIN"
@@ -305,7 +298,7 @@ jobs:
           ! grep -R -Fq 'sm fstrim' app/src/main
 
           test -s app/src/main/res/drawable/ic_touch_response.xml
-          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (ativar/restaurar backup), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
+          echo "Versão preservada; ícones, limpeza ADB, taxa de atualização, CPU, Melhorar Wi-Fi (quatro comandos fixos para ativar e desativar, sem backup nem DNS), otimização, bateria, App Standby, congelamento de apps em cache, toque, diagnóstico e manutenção conferidos."
 
       - name: Verificar compilação Kotlin do Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
