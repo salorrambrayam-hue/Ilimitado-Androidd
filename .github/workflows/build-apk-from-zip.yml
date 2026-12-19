@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.0 - Otimização do Sistema
+name: Build ILIMITADO APK 1.2.1 - Testes e Confiabilidade
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.0-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
+      - "ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-2-0-${{ github.ref }}
+  group: ilimitado-apk-1-2-1-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.0 (Otimização do Sistema)
+    name: Compilar ILIMITADO 1.2.1 (Testes e Confiabilidade)
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -49,12 +49,12 @@ jobs:
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           echo "Android SDK 36 instalado e verificado."
 
-      - name: Encontrar, extrair e validar ZIP 1.2.0
+      - name: Encontrar, extrair e validar ZIP 1.2.1
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.0-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
+          ZIP_NAME="ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -157,8 +157,8 @@ jobs:
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 29' "$BUILD"
-          grep -Fq 'versionName = "1.2.0"' "$BUILD"
+          grep -Fq 'versionCode = 30' "$BUILD"
+          grep -Fq 'versionName = "1.2.1"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
@@ -181,9 +181,14 @@ jobs:
 
           test -s app/debug.keystore
           test -s scripts/verify-source.sh
+          test -s app/src/test/java/com/ilimitado/optimizer/SettingsRestorePolicyTest.kt
+          test -s app/src/test/java/com/ilimitado/optimizer/AppStandbyPolicyTest.kt
+          test -s app/src/test/java/com/ilimitado/optimizer/CacheTrimPolicyTest.kt
+          test -s app/src/test/java/com/ilimitado/optimizer/AdbConnectionPolicyTest.kt
+          test -s docs/MATRIZ_VALIDACAO_FABRICANTES_1.2.1.md
           bash scripts/verify-source.sh
 
-          echo "[OK] Versão 1.2.0 (29), Android mínimo API 23, SDK 36 e Java 17 conferidos."
+          echo "[OK] Versão 1.2.1 (30), Android mínimo API 23, SDK 36 e Java 17 conferidos."
           echo "[OK] Otimização do Sistema, rede, diálogos suaves e histórico de um único registro conferidos."
 
       - name: Preparar compilação com retry apenas para erros de rede
@@ -262,6 +267,24 @@ jobs:
             compile-kotlin \
             "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
 
+      - name: Executar testes JVM críticos
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: |
+          bash "$RUNNER_TEMP/gradle-retry.sh" \
+            :app:testDebugUnitTest \
+            unit-tests \
+            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
+
+      - name: Executar Android Lint
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: |
+          bash "$RUNNER_TEMP/gradle-retry.sh" \
+            :app:lintDebug \
+            lint-debug \
+            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
+
       - name: Gerar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
@@ -284,16 +307,16 @@ jobs:
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
 
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='29' versionName='1.2.0'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='30' versionName='1.2.1'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
 
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-6-ou-superior.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.1-Android-6-ou-superior.apk"
 
           printf '%s\n' \
-            "Versão: 1.2.0" \
-            "versionCode: 29" \
+            "Versão: 1.2.1" \
+            "versionCode: 30" \
             "compileSdk: 36" \
             "minSdk: 23" \
             "targetSdk: 36" \
@@ -302,14 +325,14 @@ jobs:
             > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
 
           cd "$GITHUB_WORKSPACE/apk-release"
-          sha256sum ILIMITADO-1.2.0-Android-6-ou-superior.apk \
-            > ILIMITADO-1.2.0-Android-6-ou-superior.apk.sha256
+          sha256sum ILIMITADO-1.2.1-Android-6-ou-superior.apk \
+            > ILIMITADO-1.2.1-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.0-Android-6-ou-superior
+          name: ILIMITADO-1.2.1-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -318,12 +341,15 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.0
+          name: logs-build-ilimitado-1.2.1
           path: |
             source/build-diagnostics/**
             source/**/build-diagnostics/**
             source/**/build/reports/problems/**
             source/**/app/build/reports/**
             source/**/app/build/outputs/logs/**
+            source/**/app/build/test-results/testDebugUnitTest/**
+            source/**/app/build/reports/tests/testDebugUnitTest/**
+            source/**/app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 7
