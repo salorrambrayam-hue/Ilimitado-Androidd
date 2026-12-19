@@ -169,7 +169,7 @@ jobs:
           grep -Fq 'private object Api30WindowInsets' "$MAIN"
           grep -Fq 'systemWindowInsetTop' "$MAIN"
           grep -Fq 'fun isSupported(): Boolean = Build.VERSION.SDK_INT >= 28' app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
-          grep -Fq 'Build.VERSION.SDK_INT < Build.VERSION_CODES.R' "$MAIN"
+          grep -Fq 'if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)' "$MAIN"
           test -s app/src/main/res/drawable/ic_wifi_optimization.xml
           test -s app/src/main/res/drawable/ic_dns.xml
 
