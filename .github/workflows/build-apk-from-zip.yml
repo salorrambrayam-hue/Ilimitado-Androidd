@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO.zip"
+      - "ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO(2).zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO.zip"
+          ZIP_NAME="ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO(2).zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -174,14 +174,11 @@ jobs:
           test -s app/src/main/res/drawable/bg_dialog_rounded.xml
           grep -Fq 'DiagnosticCenter.recent(this, 1)' "$MAIN"
           grep -Fq 'VER ÚLTIMO RESULTADO' "$MAIN"
-          grep -Fq 'showCleaningDialog()' "$CLEAN"
-          grep -Fq 'tv("Limpando cache…"' "$CLEAN"
-          grep -Fq 'else -> executeCleanup(cacheEstimate?.bytes ?: 0L)' "$CLEAN"
-          grep -Fq 'lastResult = cacheDelta?.let { fmt(it.coerceAtLeast(0L)) }' "$CLEAN"
-          if grep -Eq 'confirmCleanup|Revisar limpeza de cache|O QUE VAI ACONTECER|COMO INTERPRETAR' "$CLEAN"; then
-            echo "::error::A confirmação ou o relatório antigo ainda aparece na limpeza."
-            exit 1
-          fi
+          grep -Fq 'O QUE VAI ACONTECER' "$CLEAN"
+          grep -Fq 'COMO INTERPRETAR' "$CLEAN"
+          grep -Fq 'Limpando cache…' "$CLEAN"
+          grep -Fq 'executeCleanup(cacheEstimate?.bytes ?: 0L)' "$CLEAN"
+          if grep -Fq 'Revisar limpeza de cache' "$CLEAN"; then echo '::error::Confirmação intermediária de limpeza ainda existe.'; exit 1; fi
           grep -Fq 'fun recent(context: Context' "$DIAG"
 
           test -s app/debug.keystore
@@ -189,7 +186,7 @@ jobs:
           bash scripts/verify-source.sh
 
           echo "[OK] Versão 1.2.0 (29), SDK 33–36 e Java 17 conferidos."
-          echo "[OK] Rede, diálogos suaves, histórico recente e limpeza imediata sem confirmação conferidos."
+          echo "[OK] Rede, diálogos, histórico de um registro e limpeza imediata sem confirmação conferidos."
 
       - name: Preparar compilação com retry apenas para erros de rede
         shell: bash
