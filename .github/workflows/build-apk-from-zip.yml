@@ -174,8 +174,9 @@ jobs:
           test -s app/src/main/res/drawable/bg_dialog_rounded.xml
           grep -Fq 'DiagnosticCenter.recent(this, 1)' "$MAIN"
           grep -Fq 'VER ÚLTIMO RESULTADO' "$MAIN"
-          grep -Fq 'O QUE VAI ACONTECER' "$CLEAN"
-          grep -Fq 'COMO INTERPRETAR' "$CLEAN"
+          # A tela atual usa textos objetivos; não exigir rótulos antigos removidos.
+          grep -Fq '.setTitle("Limpando cache…")' "$CLEAN"
+          grep -Fq 'Não foi possível medir o cache removido.' "$CLEAN"
           grep -Fq 'Limpando cache…' "$CLEAN"
           grep -Fq 'executeCleanup(cacheEstimate?.bytes ?: 0L)' "$CLEAN"
           if grep -Fq 'Revisar limpeza de cache' "$CLEAN"; then echo '::error::Confirmação intermediária de limpeza ainda existe.'; exit 1; fi
