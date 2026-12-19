@@ -20,7 +20,7 @@ jobs:
   build:
     name: Compilar ILIMITADO 1.2.0 (Rede)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Baixar repositório
@@ -61,8 +61,9 @@ jobs:
 
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
-            echo "Arquivos ZIP encontrados na raiz:"
-            find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
+            echo "Arquivos ZIP encontrados:"
+            find "$GITHUB_WORKSPACE" -maxdepth 1 \
+              -type f -iname '*.zip' -printf '%f\n' || true
             exit 1
           fi
 
@@ -104,7 +105,7 @@ jobs:
           )"
 
           if [[ -z "$GRADLE_VERSION" ]]; then
-            echo "::error::Não foi possível identificar a versão do Gradle no projeto."
+            echo "::error::Não foi possível identificar a versão do Gradle."
             exit 1
           fi
 
@@ -121,6 +122,54 @@ jobs:
         with:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
+
+      - name: Configurar espelho Maven Central
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cat > "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle" <<'GROOVY'
+          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          // Repositórios de plugins e dependências declarados em settings.
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven {
+                  name = "IlimitadoGoogleMavenCentral"
+                  url = uri(centralMirror)
+              }
+
+              settings.dependencyResolutionManagement.repositories.maven {
+                  name = "IlimitadoGoogleMavenCentral"
+                  url = uri(centralMirror)
+              }
+          }
+
+          // Repositórios de buildscript e dos projetos.
+          gradle.beforeProject { project ->
+              project.buildscript.repositories.maven {
+                  name = "IlimitadoBuildscriptMavenMirror"
+                  url = uri(centralMirror)
+              }
+
+              def mode = project.gradle.settings
+                  .dependencyResolutionManagement.repositoriesMode
+
+              if (mode.toString() != "FAIL_ON_PROJECT_REPOS") {
+                  project.repositories.maven {
+                      name = "IlimitadoProjectMavenMirror"
+                      url = uri(centralMirror)
+                  }
+              }
+          }
+          GROOVY
+
+          test -s "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
+
+          echo "Espelho Maven Central configurado."
+          echo "Repositório alternativo: $(
+            grep -m1 'centralMirror =' \
+              "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
+          )"
 
       - name: Validar versão, tela de Rede e salvaguardas
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -140,6 +189,7 @@ jobs:
           grep -Fq 'Ao desativar: tenta restaurar os valores salvos antes da primeira ativação.' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
 
           grep -Fq 'Não havia backup original e este valor não corresponde ao perfil ativo; o valor personalizado atual foi preservado.' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
+
           grep -Fq 'Sem backup original: o valor atual não corresponde ao perfil ativo do ILIMITADO e foi preservado.' app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
 
           grep -Fq 'Economia de bateria · estado real' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
@@ -239,7 +289,7 @@ jobs:
 
           bash scripts/verify-source.sh
 
-      - name: Preparar compilação com retry apenas para erros de rede
+      - name: Preparar compilação com retry de rede
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -251,6 +301,7 @@ jobs:
           PROJECT_DIR="$1"
           TASK="$2"
           LABEL="$3"
+          INIT_SCRIPT="$4"
 
           LOG_DIR="$PROJECT_DIR/build-diagnostics"
           mkdir -p "$LOG_DIR"
@@ -259,20 +310,21 @@ jobs:
           : > "$LOG"
 
           attempt=1
+          max_attempts=3
           result=1
 
-          while [[ $attempt -le 2 ]]; do
+          while [[ $attempt -le $max_attempts ]]; do
+            echo "Tentativa $attempt de $max_attempts: $TASK"
+
             args=(
               --no-daemon
               --stacktrace
               --warning-mode all
               --console=plain
               --no-configuration-cache
+              --max-workers=2
+              --init-script "$INIT_SCRIPT"
             )
-
-            if [[ $attempt -eq 2 ]]; then
-              args+=(--refresh-dependencies)
-            fi
 
             set +e
             gradle "${args[@]}" "$TASK" 2>&1 | tee -a "$LOG"
@@ -280,28 +332,34 @@ jobs:
             set -e
 
             if [[ $result -eq 0 ]]; then
+              echo "[OK] Tarefa concluída: $TASK"
               exit 0
             fi
 
-            if [[ $attempt -eq 1 ]] &&
+            if [[ $attempt -lt $max_attempts ]] &&
               grep -Eiq \
-                'Could not resolve|Could not (GET|HEAD|download)|Temporary failure in name resolution|UnknownHostException|Connection reset|Read timed out|timed out|HTTP 429|HTTP 502|HTTP 503|HTTP 504|status code 429|status code 502|status code 503|status code 504' \
+                '429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out' \
                 "$LOG"; then
 
-              echo "::warning::Falha transitória de rede/dependência; repetindo uma vez com --refresh-dependencies."
-              attempt=2
+              delay=$((30 * attempt))
+
+              echo "::warning::Falha transitória de rede/repositório."
+              echo "Nova tentativa em $delay segundos."
+              sleep "$delay"
+
+              attempt=$((attempt + 1))
             else
               break
             fi
           done
 
-          echo "::error::Gradle falhou em $TASK. Diagnósticos relevantes:"
+          echo "::error::Gradle falhou em $TASK."
 
           grep -Ein \
-            'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Caused by:|Compilation error|error:' \
-            "$LOG" | tail -n 100 || true
+            'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Received status code|Too Many Requests|Caused by:|Compilation error|error:' \
+            "$LOG" | tail -n 120 || true
 
-          echo "Log salvo em $LOG"
+          echo "Log completo: $LOG"
           exit "$result"
           BASH
 
@@ -311,13 +369,21 @@ jobs:
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
-          bash "$RUNNER_TEMP/gradle-retry.sh" "$PWD" :app:compileDebugKotlin compile-kotlin
+          bash "$RUNNER_TEMP/gradle-retry.sh" \
+            "$PWD" \
+            :app:compileDebugKotlin \
+            compile-kotlin \
+            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
 
       - name: Gerar APK Debug
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
-          bash "$RUNNER_TEMP/gradle-retry.sh" "$PWD" :app:assembleDebug assemble-debug
+          bash "$RUNNER_TEMP/gradle-retry.sh" \
+            "$PWD" \
+            :app:assembleDebug \
+            assemble-debug \
+            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
 
       - name: Validar APK e preparar artefatos
         working-directory: ${{ steps.source.outputs.project_dir }}
