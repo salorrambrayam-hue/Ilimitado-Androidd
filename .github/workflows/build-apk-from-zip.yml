@@ -7,6 +7,7 @@ on:
     paths:
       - "ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO.zip"
       - "ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ-CORRIGIDO.zip"
+      - "ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -25,6 +26,7 @@ jobs:
     env:
       PACKAGE_ZIP: ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO.zip
       SOURCE_ZIP: ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ-CORRIGIDO.zip
+      SOURCE_ZIP_LEGACY: ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip
 
     steps:
       - name: Baixar repositório
@@ -45,12 +47,15 @@ jobs:
             unzip -t "$PACKAGE_PATH"
             mkdir -p "$RUNNER_TEMP/ilimitado-package"
             unzip -q "$PACKAGE_PATH" -d "$RUNNER_TEMP/ilimitado-package"
-            SOURCE_PATH="$(find "$RUNNER_TEMP/ilimitado-package" -type f -name "$SOURCE_ZIP" -print -quit)"
+            SOURCE_PATH="$(find "$RUNNER_TEMP/ilimitado-package" -type f \
+              \( -name "$SOURCE_ZIP" -o -name "$SOURCE_ZIP_LEGACY" \) -print -quit)"
             if [[ -z "$SOURCE_PATH" || ! -s "$SOURCE_PATH" ]]; then
-              echo "::error::O pacote completo não contém $SOURCE_ZIP."
-              find "$RUNNER_TEMP/ilimitado-package" -maxdepth 4 -type f -print
+              echo "::error::O pacote completo não contém um ZIP-fonte reconhecido."
+              echo "Nomes aceitos: $SOURCE_ZIP ou $SOURCE_ZIP_LEGACY"
+              find "$RUNNER_TEMP/ilimitado-package" -maxdepth 5 -type f -print
               exit 1
             fi
+            echo "ZIP-fonte encontrado: $(basename "$SOURCE_PATH")"
           else
             echo "::error::Não encontrei o pacote atualizado nem o ZIP de código-fonte."
             echo "Arquivos ZIP disponíveis na raiz:"
