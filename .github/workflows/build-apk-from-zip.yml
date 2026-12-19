@@ -1,23 +1,23 @@
-name: Build ILIMITADO APK 1.1.8 - Diagnóstico Inteligente
+name: Build ILIMITADO APK 1.2.0 - Diagnóstico Persistente
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.8-MELHORIA-DIAGNOSTICO.zip"
+      - "ILIMITADO-1.2.0-DIAGNOSTICO-PERSISTENTE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-1-8-${{ github.ref }}
+  group: ilimitado-apk-1-2-0-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.8
+    name: Compilar ILIMITADO 1.2.0
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -46,14 +46,14 @@ jobs:
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
-      - name: Encontrar, extrair e validar ZIP 1.1.8
+      - name: Encontrar, extrair e validar ZIP 1.2.0
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.8-MELHORIA-DIAGNOSTICO.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.2.0-DIAGNOSTICO-PERSISTENTE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Não encontrei ILIMITADO-1.1.8-MELHORIA-DIAGNOSTICO.zip na raiz do repositório."
+            echo "::error::Não encontrei ILIMITADO-1.2.0-DIAGNOSTICO-PERSISTENTE.zip na raiz do repositório."
             exit 1
           fi
           unzip -t "$ZIP_FILE"
@@ -104,17 +104,23 @@ jobs:
           set -Eeuo pipefail
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
-          grep -Fq 'versionCode = 27' app/build.gradle.kts
-          grep -Fq 'versionName = "1.1.8"' app/build.gradle.kts
+          grep -Fq 'versionCode = 29' app/build.gradle.kts
+          grep -Fq 'versionName = "1.2.0"' app/build.gradle.kts
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
-          grep -Fq 'Ao ativar: pode reduzir algumas buscas e efeitos visuais' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'Ao desativar: restaura os valores guardados' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'Ao ativar: pode reduzir buscas Bluetooth em segundo plano e desfoques compatíveis.' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'Ao desativar: tenta restaurar os valores salvos antes da primeira ativação.' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'Não havia backup original e este valor não corresponde ao perfil ativo; o valor personalizado atual foi preservado.' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
           grep -Fq 'Sem backup original: o valor atual não corresponde ao perfil ativo do ILIMITADO e foi preservado.' app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
           grep -Fq 'Economia de bateria · estado real' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
-          grep -Fq 'Congelamento em cache · suporte do kernel' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
+          grep -Fq 'fun inspect(context: Context): ProfileState' app/src/main/java/com/ilimitado/optimizer/SystemOptimizationManager.kt
+          grep -Fq 'systemOptimizationRefresh?.invoke(forceSystemOptimizationRefresh)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'COMO LER O DIAGNÓSTICO' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
+          grep -Fq 'Próxima ação:' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
+          grep -Fq 'Compatibilidade do dispositivo' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
+          test ! -e app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt
+          test ! -e app/src/main/res/drawable/ic_cached_apps_freezer.xml
           grep -Fq 'R.drawable.ic_system_optimization' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           test -s app/debug.keystore
           bash scripts/verify-source.sh
@@ -178,19 +184,19 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='27' versionName='1.1.8'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='29' versionName='1.2.0'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.8-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-13-ao-16.apk"
           printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.8-Android-13-ao-16.apk > ILIMITADO-1.1.8-Android-13-ao-16.apk.sha256)
+          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.2.0-Android-13-ao-16.apk > ILIMITADO-1.2.0-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v7
         with:
-          name: ILIMITADO-1.1.8-Android-13-ao-16
+          name: ILIMITADO-1.2.0-Android-13-ao-16
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -199,7 +205,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: logs-build-ilimitado-1.1.8
+          name: logs-build-ilimitado-1.2.0
           path: |
             ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
