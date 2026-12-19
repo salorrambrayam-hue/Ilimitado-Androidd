@@ -156,16 +156,30 @@ jobs:
               raise SystemExit("Os painéis de DNS/Wi-Fi ainda aparecem em Performance.")
           if "Otimização de Wi-Fi" in perf or "Escolher servidor DNS" in perf:
               raise SystemExit("A tela Performance ainda contém conteúdo da tela Rede.")
+          if "adbSetupCard" in perf or "Conexão dos ajustes avançados" in perf:
+              raise SystemExit("O cartão de conexão ADB ainda aparece em Performance.")
           if "privateDnsPanel()" not in network or "wifiOptimizationPanel()" not in network:
               raise SystemExit("A tela Rede não reúne os dois painéis esperados.")
+
+          dns_ui = method_body("privateDnsPanel")
+          for item in [
+              "O QUE FAZ", "O QUE PODE MELHORAR",
+              "Resolve nomes com foco em privacidade; não filtra conteúdo no modo padrão.",
+              "validação DNSSEC para domínios compatíveis",
+              "Bloqueia domínios conhecidos por malware e phishing.",
+              "Tenta DNS criptografado quando a rede oferece suporte; caso contrário, usa o DNS da rede.",
+          ]:
+              if item not in dns_ui:
+                  raise SystemExit(f"Explicação DNS ausente na interface: {item}")
 
           dns = Path("app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt").read_text(encoding="utf-8")
           for item in ["one.one.one.one", "dns.google", "dns.quad9.net", "saveOriginalOnce", "restoreOriginal"]:
               if item not in dns:
                   raise SystemExit(f"Implementação DNS incompleta: {item}")
 
-          print("[OK] Navegação Rede presente; Performance sem painéis DNS/Wi-Fi.")
+          print("[OK] Navegação Rede presente; Performance sem painéis DNS/Wi-Fi e sem cartão ADB.")
           print("[OK] Tela Rede contém DNS e otimização Wi-Fi, sem painel de diagnóstico.")
+          print("[OK] Quatro provedores DNS mostram o que fazem e benefícios possíveis.")
           print("[OK] DNS Cloudflare, Google, Quad9, backup e restauração encontrados.")
           PYCODE
           bash scripts/verify-source.sh
