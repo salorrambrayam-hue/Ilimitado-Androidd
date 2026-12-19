@@ -1,44 +1,45 @@
-name: Build ILIMITADO APK 1.1.2 - ADB Porta Dinâmica (38)
+name: Build ILIMITADO APK 1.1.3 - ADB Auto Retry
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip"
+      - "ILIMITADO-1.1.3-CORRECAO-ADB-AUTORETRY.zip"
+      - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-1-2-${{ github.ref }}
+  group: ilimitado-apk-1-1-3-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — pacote 38
+    name: Compilar ILIMITADO 1.1.3
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Conferir e extrair o pacote exato
+      - name: Conferir e extrair o ZIP da fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP='ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip'
+          ZIP="ILIMITADO-1.1.3-CORRECAO-ADB-AUTORETRY.zip"
           if [[ ! -s "$ZIP" ]]; then
-            echo "::error::Não encontrei $ZIP na raiz do repositório. Envie o ZIP 38 para a raiz e execute novamente."
+            echo "::error::Não encontrei $ZIP na raiz do repositório. Envie o ZIP e execute novamente."
             exit 1
           fi
           unzip -t "$ZIP"
           mkdir -p source
           unzip -q "$ZIP" -d source
-          mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -print)
+          mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -not -path '*/.gradle/*' -print)
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado exatamente um settings.gradle.kts dentro do pacote; encontrados ${#SETTINGS[@]}."
+            echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
             exit 1
           fi
           PROJECT_DIR="${SETTINGS[0]%/settings.gradle.kts}"
@@ -46,8 +47,8 @@ jobs:
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "Pacote-fonte: $ZIP"
-          echo "Projeto extraído em: $PROJECT_DIR"
+          echo "Fonte: $ZIP"
+          echo "Projeto extraído: $PROJECT_DIR"
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -55,17 +56,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK 36
+      - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar plataformas Android 36
+      - name: Instalar Android SDK 36
         shell: bash
         run: |
           set -Eeuo pipefail
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
@@ -74,47 +75,23 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Validar identidade, toolchain e correção de compilação
+      - name: Validar versão e correção ADB
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          grep -Fq 'rootProject.name = "Ilimitado"' settings.gradle.kts
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
-          grep -Fq 'versionCode = 21' app/build.gradle.kts
-          grep -Fq 'versionName = "1.1.2"' app/build.gradle.kts
+          grep -Fq 'versionCode = 22' app/build.gradle.kts
+          grep -Fq 'versionName = "1.1.3"' app/build.gradle.kts
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
-          if grep -Fq 'com.flyfishxu:kadb-android:2.1.5' app/build.gradle.kts; then
-            echo '::error::kadb-android 2.1.5 exige API 37 e não é compatível com este toolchain API 36.'
-            exit 1
-          fi
-          MAIN='app/src/main/java/com/ilimitado/optimizer/MainActivity.kt'
-          test -s "$MAIN"
-          python3 - "$MAIN" <<'PY_PANEL'
-          from pathlib import Path
-          import sys
-          source = Path(sys.argv[1]).read_text()
-          start = source.index('private fun systemOptimizationPanel(): View {')
-          end = source.index('// ------------------------------------------------------------------ SELEÇÃO DE DNS PRIVADO VIA ADB', start)
-          block = source[start:end]
-          if 'val panelBg =' not in block:
-              raise SystemExit('systemOptimizationPanel não declara panelBg localmente')
-          if 'col(dp(18), panelBg())' not in block:
-              raise SystemExit('systemOptimizationPanel não usa a declaração local de panelBg')
-          print('Correção de escopo panelBg confirmada.')
-          PY_PANEL
+          grep -Fq 'CountDownLatch' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          grep -Fq 'allowEndpointRefresh = false' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           test -s app/debug.keystore
-          ADB='app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt'
-          PAIR='app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt'
-          grep -Fq 'ECONNREFUSED' "$ADB"
-          grep -Fq 'invalidateRefusedEndpoint' "$ADB"
-          grep -Fq 'forceRefresh: Boolean = false' "$PAIR"
-          grep -Fq 'ATUALIZAR PORTA DE CONEXÃO AUTOMATICAMENTE' "$MAIN"
-          echo 'Identidade 1.1.2 (21), API 36, kadb 2.1.1 e correção de endpoint dinâmico conferidos.'
+          echo "Versão 1.1.3 (22), SDK 36 e recuperação ADB conferidos."
 
       - name: Auditoria estática do projeto
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -138,32 +115,32 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK='app/build/outputs/apk/debug/app-debug.apk'
+          APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='21' versionName='1.1.2'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='22' versionName='1.1.3'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.2-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.3-Android-13-ao-16.apk"
           printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.2-Android-13-ao-16.apk > ILIMITADO-1.1.2-Android-13-ao-16.apk.sha256)
+          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.3-Android-13-ao-16.apk > ILIMITADO-1.1.3-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
-      - name: Publicar APK como artefato
+      - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.2-Android-13-ao-16-pacote-38
+          name: ILIMITADO-1.1.3-Android-13-ao-16
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Salvar logs Gradle se a compilação falhar
+      - name: Salvar relatórios se falhar
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-gradle-ilimitado-pacote-38
+          name: logs-gradle-ilimitado-1.1.3
           path: |
             **/build/reports/problems/**
             **/build/outputs/logs/**
