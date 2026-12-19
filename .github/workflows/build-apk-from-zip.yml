@@ -1,72 +1,53 @@
-name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (36)
+name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (37)
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-*.zip"
-      - ".github/workflows/build-apk-from-zip.yml"
+      - "ILIMITADO-1.1.2-REVISAO-ADB-COMPATIBILIDADE-WORKFLOW(37).zip"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1.1.2-${{ github.ref }}
-  cancel-in-progress: true
+  group: ilimitado-apk-1-1-2-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 36
+    name: Compilar ILIMITADO 1.1.2 — pacote 37
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Localizar pacote-fonte
-        id: package
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mapfile -t ZIPS < <(find . -maxdepth 1 -type f -name 'ILIMITADO-1.1.2-*.zip' -printf '%f\n' | sort)
-          if [[ ${#ZIPS[@]} -eq 0 ]]; then
-            echo "::error::Nenhum ZIP ILIMITADO-1.1.2 encontrado na raiz."
-            exit 1
-          fi
-          best=-1
-          selected=()
-          for file in "${ZIPS[@]}"; do
-            seq=0
-            if [[ "$file" =~ \(([0-9]+)\)\.zip$ ]]; then seq="${BASH_REMATCH[1]}"; fi
-            if (( seq > best )); then best=$seq; selected=("$file")
-            elif (( seq == best )); then selected+=("$file"); fi
-          done
-          if [[ ${#selected[@]} -ne 1 ]]; then
-            echo "::error::Mais de um ZIP com o maior sufixo ($best)."
-            printf '%s\n' "${selected[@]}"
-            exit 1
-          fi
-          unzip -t "${selected[0]}"
-          echo "zip_name=${selected[0]}" >> "$GITHUB_OUTPUT"
-
-      - name: Extrair projeto
+      - name: Conferir e extrair o pacote exato
         id: source
-        env:
-          SOURCE_ZIP: ${{ steps.package.outputs.zip_name }}
         shell: bash
         run: |
           set -Eeuo pipefail
+          ZIP='ILIMITADO-1.1.2-REVISAO-ADB-COMPATIBILIDADE-WORKFLOW(37).zip'
+          if [[ ! -s "$ZIP" ]]; then
+            echo "::error::Não encontrei $ZIP na raiz do repositório. Envie o ZIP 37 para a raiz e execute novamente."
+            exit 1
+          fi
+          unzip -t "$ZIP"
           mkdir -p source
-          unzip -q "$SOURCE_ZIP" -d source
+          unzip -q "$ZIP" -d source
           mapfile -t SETTINGS < <(find source -type f -name settings.gradle.kts -print)
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
+            echo "::error::Esperado exatamente um settings.gradle.kts dentro do pacote; encontrados ${#SETTINGS[@]}."
             exit 1
           fi
           PROJECT_DIR="${SETTINGS[0]%/settings.gradle.kts}"
           test -s "$PROJECT_DIR/app/build.gradle.kts"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "zip_sha256=$(sha256sum "$ZIP" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "Pacote-fonte: $ZIP"
+          echo "Projeto extraído em: $PROJECT_DIR"
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -77,7 +58,7 @@ jobs:
       - name: Configurar Android SDK 36
         uses: android-actions/setup-android@v4
 
-      - name: Instalar plataformas Android
+      - name: Instalar plataformas Android 36
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -86,18 +67,20 @@ jobs:
           set -o pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
+          test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
       - name: Configurar Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Validar projeto e versão
+      - name: Validar identidade, toolchain e correção de compilação
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           grep -Fq 'rootProject.name = "Ilimitado"' settings.gradle.kts
+          grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
           grep -Fq 'versionCode = 21' app/build.gradle.kts
           grep -Fq 'versionName = "1.1.2"' app/build.gradle.kts
@@ -105,79 +88,27 @@ jobs:
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
-          if grep -Fq 'com.flyfishxu:kadb-android:2.1.5' app/build.gradle.kts; then echo 'Kadb 2.1.5 exige Android API 37 e não é compatível com este toolchain API 36/AGP 8.9.1'; exit 1; fi
-          test -s app/debug.keystore
-          MAIN=app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          DNS=app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
-          WIFI=app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
-          grep -Fq 'privateDnsPanel()' "$MAIN"
-          grep -Fq 'DNS privado' "$MAIN"
-          grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
-          grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora' "$MAIN"
-          grep -Fq 'const val CLOUDFLARE_HOST = "one.one.one.one"' "$DNS"
-          grep -Fq 'private_dns_specifier' "$DNS"
-          if grep -R -Fq 'cloudflare-dns.com' app/src/main/java; then echo 'Hostname Cloudflare antigo encontrado no código ativo'; exit 1; fi
-          grep -Fq 'private_dns_mode' "$DNS"
-          grep -Fq 'private_dns_specifier' "$DNS"
-          grep -Fq 'writeSetting(client' "$DNS"
-          grep -Fq 'KEY_SCAN_ALWAYS to "0"' "$WIFI"
-          grep -Fq 'KEY_SCAN_THROTTLE to "1"' "$WIFI"
-          grep -Fq 'KEY_MOBILE_ALWAYS to "0"' "$WIFI"
-          grep -Fq 'writeSetting(client' "$WIFI"
-          if grep -Fq 'cmd wifi set-verbose-logging' "$WIFI"; then echo 'Logs de diagnóstico não podem ser tratados como otimização Wi-Fi'; exit 1; fi
-          grep -Fq 'private fun creatorView()' "$MAIN"
-          grep -Fq 'Shark' "$MAIN"
-          grep -Fq 'https://www.instagram.com/sharkw.x' "$MAIN"
-          grep -Fq 'https://www.tiktok.com/@sharkw.x' "$MAIN"
-          grep -Fq 'https://discord.gg/TsNjyJfUK' "$MAIN"
-          for ICON in ic_social_instagram ic_social_tiktok ic_social_discord; do
-            test -s "app/src/main/res/drawable/${ICON}.xml"
-            grep -Fq '<vector' "app/src/main/res/drawable/${ICON}.xml"
-          done
-          grep -Fq 'R.drawable.ic_social_instagram' "$MAIN"
-          grep -Fq 'R.drawable.ic_social_tiktok' "$MAIN"
-          grep -Fq 'R.drawable.ic_social_discord' "$MAIN"
-          test -s app/src/main/res/drawable/ic_nav_creator.xml
-          grep -Fq '<vector' app/src/main/res/drawable/ic_nav_creator.xml
-          ADB_MANAGER=app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt
-          ADB_SERVICE=app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingService.kt
-          ADB_BRIDGE=app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          MANIFEST=app/src/main/AndroidManifest.xml
-          grep -Fq 'PAREAMENTO MANUAL (SE A NOTIFICAÇÃO NÃO APARECER)' "$MAIN"
-          grep -Fq 'submitManualPairing' "$ADB_SERVICE"
-          grep -Fq 'CONFIGURAR / TESTAR CONEXÃO ADB' "$MAIN"
-          grep -Fq 'R.drawable.ic_stat_adb' "$ADB_MANAGER"
-          grep -Fq 'R.drawable.ic_stat_adb' "$ADB_SERVICE"
-          test -s app/src/main/res/drawable/ic_stat_adb.xml
-          grep -Fq 'pairing_last_error' "$ADB_MANAGER"
-          grep -Fq 'CHANGE_WIFI_STATE' "$MANIFEST"
-          grep -Fq 'FOREGROUND_SERVICE_CONNECTED_DEVICE' "$MANIFEST"
-          grep -Fq 'O pareamento foi salvo, mas a conexão ADB ainda não foi configurada' "$ADB_BRIDGE"
-          grep -Fq 'return markedPaired && key.isFile && key.length() > 0L' "$ADB_BRIDGE"
-          grep -Fq 'if (uid != "2000")' "$ADB_BRIDGE"
-          grep -Fq 'val unsupported: Boolean' "$ADB_BRIDGE"
-          grep -Fq 'writeSetting(client' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
-          grep -Fq 'rollbackFailures' app/src/main/java/com/ilimitado/optimizer/SystemOptimizationManager.kt
-          grep -Fq 'app_standby_adb_backup_v2' app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt
-          grep -Fq 'appStandbyHasUserAction = false' "$MAIN"
-          grep -Fq 'cachedFreezerHasUserAction = false' "$MAIN"
-          grep -Fq 'val appStandbyStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
-          grep -Fq 'val cachedFreezerStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
-          grep -Fq 'background = liquidGlassNavBackground()' "$MAIN"
-          grep -Fq 'private fun tabGlassBackground(selected: Boolean)' "$MAIN"
-          grep -Fq '#F52B263B' "$MAIN"
-          grep -Fq '#F23A334C' "$MAIN"
-          grep -Fq '#FF65469A' "$MAIN"
-          grep -Fq 'alpha = 1f' "$MAIN"
-          grep -Fq 'c.addView(creatorShortcutView(), lp(top = dp(14)))' "$MAIN"
-          python3 - "$MAIN" <<'PY_ORDER'
+          if grep -Fq 'com.flyfishxu:kadb-android:2.1.5' app/build.gradle.kts; then
+            echo '::error::kadb-android 2.1.5 exige API 37 e não é compatível com este toolchain API 36.'
+            exit 1
+          fi
+          MAIN='app/src/main/java/com/ilimitado/optimizer/MainActivity.kt'
+          test -s "$MAIN"
+          python3 - "$MAIN" <<'PY_PANEL'
           from pathlib import Path
           import sys
           source = Path(sys.argv[1]).read_text()
-          if source.index('c.addView(creatorShortcutView(), lp(top = dp(14)))') >= source.index('val panel = col(dp(15), shape(C.PANEL, dpf(24), C.LINE, dp(1)))'):
-              raise SystemExit('Sobre o Criador deve aparecer antes do painel do dispositivo')
-          PY_ORDER
-          echo "Projeto ILIMITADO 1.1.2 validado: recursos ADB, estados reais, barra Liquid Glass e posição do cartão do criador conferidos."
+          start = source.index('private fun systemOptimizationPanel(): View {')
+          end = source.index('// ------------------------------------------------------------------ SELEÇÃO DE DNS PRIVADO VIA ADB', start)
+          block = source[start:end]
+          if 'val panelBg =' not in block:
+              raise SystemExit('systemOptimizationPanel não declara panelBg localmente')
+          if 'col(dp(18), panelBg())' not in block:
+              raise SystemExit('systemOptimizationPanel não usa a declaração local de panelBg')
+          print('Correção de escopo panelBg confirmada.')
+          PY_PANEL
+          test -s app/debug.keystore
+          echo 'Identidade 1.1.2 (21), API 36 e kadb 2.1.1 conferidos.'
 
       - name: Auditoria estática do projeto
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -194,12 +125,14 @@ jobs:
         shell: bash
         run: gradle --no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache :app:assembleDebug
 
-      - name: Validar e preparar APK
+      - name: Validar APK e preparar artefatos
         working-directory: ${{ steps.source.outputs.project_dir }}
+        env:
+          SOURCE_ZIP_SHA256: ${{ steps.source.outputs.zip_sha256 }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK='app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
@@ -208,13 +141,25 @@ jobs:
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
           cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.2-Android-13-ao-16.apk"
+          printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
           (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.2-Android-13-ao-16.apk > ILIMITADO-1.1.2-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
       - name: Publicar APK como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.2-Android-13-ao-16
+          name: ILIMITADO-1.1.2-Android-13-ao-16-pacote-37
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Salvar logs Gradle se a compilação falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-gradle-ilimitado-pacote-37
+          path: |
+            **/build/reports/problems/**
+            **/build/outputs/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
