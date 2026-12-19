@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.1 - Testes e Confiabilidade
+name: Build ILIMITADO APK 1.2.1 - Correção Kotlin e Testes
 
 on:
   workflow_dispatch:
@@ -180,6 +180,9 @@ jobs:
           grep -Fq 'fun recent(context: Context' "$DIAG"
 
           test -s app/debug.keystore
+          test -s app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt
+          grep -Fq 'internal data class Report(' app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt
+          grep -Fq 'internal fun trim(' app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt
           test -s scripts/verify-source.sh
           test -s app/src/test/java/com/ilimitado/optimizer/SettingsRestorePolicyTest.kt
           test -s app/src/test/java/com/ilimitado/optimizer/AppStandbyPolicyTest.kt
