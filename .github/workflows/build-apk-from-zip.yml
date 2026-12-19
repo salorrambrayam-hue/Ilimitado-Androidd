@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.0-OTIMIZACAO-SISTEMA-ATUALIZADA.zip"
+      - "ILIMITADO-1.2.0-REVISAO-TECNICA.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.0-OTIMIZACAO-SISTEMA-ATUALIZADA.zip"
+          ZIP_NAME="ILIMITADO-1.2.0-REVISAO-TECNICA.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -316,8 +316,9 @@ jobs:
           name: logs-build-ilimitado-1.2.0
           path: |
             source/build-diagnostics/**
-            source/build/reports/problems/**
-            source/app/build/reports/**
-            source/app/build/outputs/logs/**
+            source/**/build-diagnostics/**
+            source/**/build/reports/problems/**
+            source/**/app/build/reports/**
+            source/**/app/build/outputs/logs/**
           if-no-files-found: ignore
           retention-days: 7
