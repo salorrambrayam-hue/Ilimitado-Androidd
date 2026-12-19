@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.0 - Diagnóstico Persistente
+name: Build ILIMITADO APK 1.2.0 - Otimização de Rede
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.0
+    name: Compilar ILIMITADO 1.2.0 (Rede)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -97,7 +97,7 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Validar versão, fallback seguro e diagnóstico
+      - name: Validar versão, nova tela de Rede e salvaguardas
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -122,7 +122,52 @@ jobs:
           test ! -e app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt
           test ! -e app/src/main/res/drawable/ic_cached_apps_freezer.xml
           grep -Fq 'R.drawable.ic_system_optimization' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          test -s app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
+          test -s app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
+          test -s app/src/main/res/drawable/ic_wifi_optimization.xml
+          test -s app/src/main/res/drawable/ic_dns.xml
           test -s app/debug.keystore
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import sys
+
+          source = Path("app/src/main/java/com/ilimitado/optimizer/MainActivity.kt").read_text(encoding="utf-8")
+
+          def method_body(name: str) -> str:
+              marker = f"    private fun {name}("
+              start = source.find(marker)
+              if start < 0:
+                  raise SystemExit(f"Método obrigatório ausente: {name}")
+              end = source.find("\n    private fun ", start + len(marker))
+              return source[start:] if end < 0 else source[start:end]
+
+          perf = method_body("perfView")
+          network = method_body("networkOptimizationView")
+          required = [
+              'NETWORK("Otimização de Rede")',
+              'Triple(Screen.NETWORK, R.drawable.ic_wifi_optimization, "Rede")',
+              'Screen.NETWORK -> networkOptimizationView()',
+          ]
+          for item in required:
+              if item not in source:
+                  raise SystemExit(f"Navegação Rede incompleta: {item}")
+
+          if "privateDnsPanel()" in perf or "wifiOptimizationPanel()" in perf:
+              raise SystemExit("Os painéis de DNS/Wi-Fi ainda aparecem em Performance.")
+          if "Otimização de Wi-Fi" in perf or "Escolher servidor DNS" in perf:
+              raise SystemExit("A tela Performance ainda contém conteúdo da tela Rede.")
+          if "privateDnsPanel()" not in network or "wifiOptimizationPanel()" not in network:
+              raise SystemExit("A tela Rede não reúne os dois painéis esperados.")
+
+          dns = Path("app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt").read_text(encoding="utf-8")
+          for item in ["one.one.one.one", "dns.google", "dns.quad9.net", "saveOriginalOnce", "restoreOriginal"]:
+              if item not in dns:
+                  raise SystemExit(f"Implementação DNS incompleta: {item}")
+
+          print("[OK] Navegação Rede presente; Performance sem painéis DNS/Wi-Fi.")
+          print("[OK] Tela Rede contém DNS e otimização Wi-Fi, sem painel de diagnóstico.")
+          print("[OK] DNS Cloudflare, Google, Quad9, backup e restauração encontrados.")
+          PYCODE
           bash scripts/verify-source.sh
 
       - name: Preparar compilação com retry apenas para erros de rede
