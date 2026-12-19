@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.1 - Diagnóstico Avançado
+name: Build ILIMITADO APK 1.2.1 - Motor de IA Interno
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.1 (Diagnóstico Avançado)
+    name: Compilar ILIMITADO 1.2.1 (Motor de IA Interno)
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -146,7 +146,7 @@ jobs:
           test -s "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
           echo "Espelho Maven configurado sem adicionar repositórios aos projetos."
 
-      - name: Validar versão, sistema, rede, diálogos e histórico recente
+      - name: Validar versão, sistema, rede, diálogos e motor de IA interno
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -168,7 +168,14 @@ jobs:
           test -s app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
           test -s app/src/main/java/com/ilimitado/optimizer/PlatformCompat.kt
           test -s app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
+          test -s app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
           grep -Fq 'private fun advancedDiagnosticsCard()' "$MAIN"
+          grep -Fq 'private fun runAiEngineScan(force: Boolean)' "$MAIN"
+          grep -Fq 'private fun allowAiFeature(feature: IlimitadoAiEngine.Feature)' "$MAIN"
+          if grep -Fq 'private fun intelligentDiagnosticCard()' "$MAIN"; then
+            echo "::error::A opção antiga Diagnóstico Inteligente ainda está na interface."
+            exit 1
+          fi
           grep -Fq 'private val HARDWARE_SCAN' app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
           grep -Fq 'dumpsys gfxinfo' app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
           grep -Fq 'private object Api30WindowInsets' "$MAIN"
@@ -181,15 +188,16 @@ jobs:
           grep -Fq 'android:alertDialogTheme' app/src/main/res/values/styles.xml
           grep -Fq 'Theme.Ilimitado.AlertDialog' app/src/main/res/values/styles.xml
           test -s app/src/main/res/drawable/bg_dialog_rounded.xml
-          grep -Fq 'DiagnosticCenter.recent(this, 1)' "$MAIN"
-          grep -Fq 'fun recent(context: Context' "$DIAG"
+          grep -Fq 'runAiEngineScan(force = true)' "$MAIN"
+          grep -Fq 'enum class Feature' app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
+          grep -Fq 'Nenhuma configuração foi modificada durante a verificação' app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
 
           test -s app/debug.keystore
           test -s scripts/verify-source.sh
           bash scripts/verify-source.sh
 
           echo "[OK] Versão 1.2.1 (30), Android mínimo API 23, SDK 36 e Java 17 conferidos."
-          echo "[OK] Otimização do Sistema, rede, diálogos suaves e histórico de um único registro conferidos."
+          echo "[OK] Motor interno, bloqueio prévio por compatibilidade, Otimização do Sistema, rede e diálogos conferidos."
 
       - name: Preparar compilação com retry apenas para erros de rede
         shell: bash
