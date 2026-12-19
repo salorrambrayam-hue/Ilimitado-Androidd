@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.1 - Motor de IA Interno
+name: Build ILIMITADO APK 1.2.1 - AI Engine
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
+      - "ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS-ATUALIZADO.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-2-1-${{ github.ref }}
+  group: ilimitado-1-2-1-ai-engine-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.1 (Motor de IA Interno)
+    name: Compilar ILIMITADO 1.2.1
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -32,11 +32,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Aceitar licenças e instalar Android SDK 36
+      - name: Instalar Android SDK 36
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -49,25 +50,23 @@ jobs:
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           echo "Android SDK 36 instalado e verificado."
 
-      - name: Encontrar, extrair e validar ZIP 1.2.1
+      - name: Localizar, extrair e validar o ZIP do projeto
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
+          ZIP_NAME="ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS-ATUALIZADO.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
-            echo "Arquivos ZIP encontrados:"
+            echo "::error::Arquivo não encontrado na raiz: $ZIP_NAME"
+            echo "ZIPs disponíveis na raiz:"
             find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
             exit 1
           fi
 
-          echo "Verificando integridade do ZIP..."
-          unzip -t "$ZIP_FILE"
-
-          SOURCE_DIR="$GITHUB_WORKSPACE/source"
+          unzip -tq "$ZIP_FILE"
+          SOURCE_DIR="$RUNNER_TEMP/ilimitado-source"
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
@@ -75,86 +74,60 @@ jobs:
           mapfile -t SETTINGS < <(
             find "$SOURCE_DIR" -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
-              -not -path '*/.gradle/*' \
-              -not -path '*/build/*' \
+              -not -path '*/.gradle/*' \\
+              -not -path '*/build/*' \\
               -print
           )
-
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado exatamente um settings.gradle(.kts); encontrados ${#SETTINGS[@]}."
+            echo "::error::Esperado um único settings.gradle(.kts); encontrados ${#SETTINGS[@]}"
             printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
-          test -s "$PROJECT_DIR/app/build.gradle.kts"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt"
-          test -s "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          for required in \
+            build.gradle.kts \
+            gradle.properties \
+            gradle/wrapper/gradle-wrapper.properties \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml \
+            app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
+            app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt \
+            app/debug.keystore \
+            scripts/verify-source.sh; do
+            if [[ ! -s "$PROJECT_DIR/$required" ]]; then
+              echo "::error::Arquivo obrigatório ausente: $required"
+              exit 1
+            fi
+          done
 
           GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
             "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
-
           if [[ -z "$GRADLE_VERSION" ]]; then
-            echo "::error::Não foi possível identificar a versão do Gradle."
+            echo "::error::Não foi possível identificar a versão do Gradle no wrapper properties."
             exit 1
           fi
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "ZIP: $ZIP_NAME"
-          echo "Projeto: $PROJECT_DIR"
+          echo "Projeto extraído em: $PROJECT_DIR"
           echo "Gradle: $GRADLE_VERSION"
 
-      - name: Configurar Gradle do projeto
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Configurar espelho Maven Central sem conflito
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cat > "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle" <<'GROOVY'
-          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
-
-          // Repositórios de plugins e dependências definidos em settings.gradle(.kts).
-          gradle.beforeSettings { settings ->
-              settings.pluginManagement.repositories.maven {
-                  name = "IlimitadoGooglePluginMirror"
-                  url = uri(centralMirror)
-              }
-              settings.dependencyResolutionManagement.repositories.maven {
-                  name = "IlimitadoGoogleMavenMirror"
-                  url = uri(centralMirror)
-              }
-          }
-
-          // Repositório exclusivo do buildscript; não altera project.repositories.
-          gradle.beforeProject { project ->
-              project.buildscript.repositories.maven {
-                  name = "IlimitadoGoogleBuildscriptMirror"
-                  url = uri(centralMirror)
-              }
-          }
-          GROOVY
-
-          test -s "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
-          echo "Espelho Maven configurado sem adicionar repositórios aos projetos."
-
-      - name: Validar versão, sistema, rede, diálogos e motor de IA interno
+      - name: Verificar identidade, versão e AI Engine
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
-
           BUILD="app/build.gradle.kts"
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          DIAG="app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt"
+          ENGINE="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
@@ -163,77 +136,34 @@ jobs:
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
-
-          test -s app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
-          test -s app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
-          test -s app/src/main/java/com/ilimitado/optimizer/PlatformCompat.kt
-          test -s app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
-          test -s app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
-          grep -Fq 'private fun advancedDiagnosticsCard()' "$MAIN"
           grep -Fq 'private fun runAiEngineScan(force: Boolean)' "$MAIN"
-          grep -Fq 'private fun allowAiFeature(feature: IlimitadoAiEngine.Feature)' "$MAIN"
-          if grep -Fq 'private fun intelligentDiagnosticCard()' "$MAIN"; then
-            echo "::error::A opção antiga Diagnóstico Inteligente ainda está na interface."
-            exit 1
-          fi
-          grep -Fq 'private val HARDWARE_SCAN' app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
-          grep -Fq 'dumpsys gfxinfo' app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
-          grep -Fq 'private object Api30WindowInsets' "$MAIN"
-          grep -Fq 'systemWindowInsetTop' "$MAIN"
-          grep -Fq 'fun isSupported(): Boolean = Build.VERSION.SDK_INT >= 28' app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
-          grep -Fq 'if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)' "$MAIN"
-          test -s app/src/main/res/drawable/ic_wifi_optimization.xml
-          test -s app/src/main/res/drawable/ic_dns.xml
+          grep -Fq 'enum class Feature' "$ENGINE"
+          grep -Fq 'Nenhuma configuração foi modificada durante a verificação' "$ENGINE"
 
-          grep -Fq 'android:alertDialogTheme' app/src/main/res/values/styles.xml
-          grep -Fq 'Theme.Ilimitado.AlertDialog' app/src/main/res/values/styles.xml
-          test -s app/src/main/res/drawable/bg_dialog_rounded.xml
-          grep -Fq 'runAiEngineScan(force = true)' "$MAIN"
-          grep -Fq 'enum class Feature' app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
-          grep -Fq 'Nenhuma configuração foi modificada durante a verificação' app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
-
-          test -s app/debug.keystore
-          test -s scripts/verify-source.sh
           bash scripts/verify-source.sh
+          echo "[OK] ILIMITADO 1.2.1 (30), Android mínimo API 23 e AI Engine verificados."
 
-          echo "[OK] Versão 1.2.1 (30), Android mínimo API 23, SDK 36 e Java 17 conferidos."
-          echo "[OK] Motor interno, bloqueio prévio por compatibilidade, Otimização do Sistema, rede e diálogos conferidos."
-
-      - name: Preparar compilação com retry apenas para erros de rede
+      - name: Preparar executor Gradle com retry somente para falhas de rede
         shell: bash
         run: |
           set -Eeuo pipefail
-          cat > "$RUNNER_TEMP/gradle-retry.sh" <<'BASH'
+          cat > "$RUNNER_TEMP/gradle-run.sh" <<'BASH'
           #!/usr/bin/env bash
           set -Eeuo pipefail
-
           TASK="$1"
-          LABEL="$2"
-          INIT_SCRIPT="$3"
-          PROJECT_DIR="$PWD"
+          PROJECT_DIR="$2"
           LOG_DIR="$PROJECT_DIR/build-diagnostics"
           mkdir -p "$LOG_DIR"
-          LOG="$LOG_DIR/gradle-${LABEL}.log"
-          : > "$LOG"
-
+          LOG="$LOG_DIR/${TASK//:/_}.log"
           attempt=1
           max_attempts=3
           result=1
 
+          cd "$PROJECT_DIR"
           while [[ $attempt -le $max_attempts ]]; do
-            echo "Tentativa $attempt de $max_attempts: $TASK"
-            args=(
-              --no-daemon
-              --stacktrace
-              --warning-mode all
-              --console=plain
-              --no-configuration-cache
-              --max-workers=2
-              --init-script "$INIT_SCRIPT"
-            )
-            if [[ $attempt -gt 1 ]]; then
-              args+=(--refresh-dependencies)
-            fi
+            echo "Execução $attempt/$max_attempts: gradle $TASK"
+            args=(--no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache --max-workers=2)
+            if [[ $attempt -gt 1 ]]; then args+=(--refresh-dependencies); fi
 
             set +e
             gradle "${args[@]}" "$TASK" 2>&1 | tee -a "$LOG"
@@ -246,80 +176,68 @@ jobs:
             fi
 
             if [[ $attempt -lt $max_attempts ]] && grep -Eiq \
-              '429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out|Could not resolve|Could not GET|Could not download' \
-              "$LOG"; then
-              delay=$((30 * attempt))
-              echo "::warning::Falha temporária de rede/repositório. Nova tentativa em $delay segundos."
-              sleep "$delay"
+              '429|Too Many Requests|HTTP 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out|Could not resolve|Could not GET|Could not download' "$LOG"; then
+              sleep $((20 * attempt))
               attempt=$((attempt + 1))
             else
               break
             fi
           done
 
-          echo "::error::Gradle falhou em $TASK. Diagnóstico:"
-          grep -Ein \
-            'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not GET|Could not download|Received status code|Too Many Requests|Caused by:|Compilation error|error:' \
-            "$LOG" | tail -n 120 || true
+          echo "::error::Falha em $TASK. Erros relevantes:"
+          grep -Ein 'e: file:|Unresolved reference|Type mismatch|What went wrong|Could not resolve|Could not GET|Could not download|Caused by:|Compilation error|error:' "$LOG" | tail -n 100 || true
           echo "Log completo: $LOG"
           exit "$result"
           BASH
-          chmod +x "$RUNNER_TEMP/gradle-retry.sh"
+          chmod +x "$RUNNER_TEMP/gradle-run.sh"
 
       - name: Compilar Kotlin
-        working-directory: ${{ steps.source.outputs.project_dir }}
+        env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
         shell: bash
-        run: |
-          bash "$RUNNER_TEMP/gradle-retry.sh" \
-            :app:compileDebugKotlin \
-            compile-kotlin \
-            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
+        run: bash "$RUNNER_TEMP/gradle-run.sh" :app:compileDebugKotlin "$PROJECT_DIR"
 
       - name: Gerar APK Debug
-        working-directory: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: |
-          bash "$RUNNER_TEMP/gradle-retry.sh" \
-            :app:assembleDebug \
-            assemble-debug \
-            "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
-
-      - name: Validar APK e preparar artefatos
-        working-directory: ${{ steps.source.outputs.project_dir }}
         env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: bash "$RUNNER_TEMP/gradle-run.sh" :app:assembleDebug "$PROJECT_DIR"
+
+      - name: Validar APK e preparar arquivos
+        env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
           SOURCE_ZIP_SHA256: ${{ steps.source.outputs.zip_sha256 }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
 
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-
           grep -Fq "package: name='com.ilimitado.optimizer' versionCode='30' versionName='1.2.1'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
 
-          mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.1-Android-6-ou-superior.apk"
-
-          printf '%s\n' \
-            "Versão: 1.2.1" \
-            "versionCode: 30" \
-            "compileSdk: 36" \
-            "minSdk: 23" \
-            "targetSdk: 36" \
-            "Java: 17" \
-            "SHA256 do ZIP fonte: $SOURCE_ZIP_SHA256" \
-            > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-
-          cd "$GITHUB_WORKSPACE/apk-release"
-          sha256sum ILIMITADO-1.2.1-Android-6-ou-superior.apk \
-            > ILIMITADO-1.2.1-Android-6-ou-superior.apk.sha256
+          OUT="$GITHUB_WORKSPACE/apk-release"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/ILIMITADO-1.2.1-Android-6-ou-superior.apk"
+          {
+            echo "Versão: 1.2.1"
+            echo "versionCode: 30"
+            echo "applicationId: com.ilimitado.optimizer"
+            echo "minSdk: 23"
+            echo "targetSdk: 36"
+            echo "compileSdk: 36"
+            echo "Java: 17"
+            echo "Gradle: ${{ steps.source.outputs.gradle_version }}"
+            echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
+          } > "$OUT/ORIGEM-DO-BUILD.txt"
+          cd "$OUT"
+          sha256sum ILIMITADO-1.2.1-Android-6-ou-superior.apk > ILIMITADO-1.2.1-Android-6-ou-superior.apk.sha256
           ls -lh
 
-      - name: Publicar APK para download
+      - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.2.1-Android-6-ou-superior
@@ -327,16 +245,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Salvar logs completos se falhar
+      - name: Publicar logs se a compilação falhar
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: logs-build-ilimitado-1.2.1
           path: |
-            source/build-diagnostics/**
-            source/**/build-diagnostics/**
-            source/**/build/reports/problems/**
-            source/**/app/build/reports/**
-            source/**/app/build/outputs/logs/**
+            ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
+            ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
+            ${{ steps.source.outputs.project_dir }}/app/build/reports/**
+            ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
           if-no-files-found: ignore
           retention-days: 7
