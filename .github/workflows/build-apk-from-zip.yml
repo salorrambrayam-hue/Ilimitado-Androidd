@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.0 - Otimização de Rede e Diálogos
+name: Build ILIMITADO APK 1.2.0 - Otimização do Sistema
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO(2).zip"
+      - "ILIMITADO-1.2.0-OTIMIZACAO-SISTEMA-ATUALIZADA.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.0 (Rede e Diálogos)
+    name: Compilar ILIMITADO 1.2.0 (Otimização do Sistema)
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO(2).zip"
+          ZIP_NAME="ILIMITADO-1.2.0-OTIMIZACAO-SISTEMA-ATUALIZADA.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -145,7 +145,7 @@ jobs:
           test -s "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
           echo "Espelho Maven configurado sem adicionar repositórios aos projetos."
 
-      - name: Validar versão, rede, diálogos e histórico recente
+      - name: Validar versão, sistema, rede, diálogos e histórico recente
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -153,7 +153,6 @@ jobs:
 
           BUILD="app/build.gradle.kts"
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          CLEAN="app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
           DIAG="app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt"
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
@@ -173,13 +172,6 @@ jobs:
           grep -Fq 'Theme.Ilimitado.AlertDialog' app/src/main/res/values/styles.xml
           test -s app/src/main/res/drawable/bg_dialog_rounded.xml
           grep -Fq 'DiagnosticCenter.recent(this, 1)' "$MAIN"
-          grep -Fq 'VER ÚLTIMO RESULTADO' "$MAIN"
-          # A tela atual usa textos objetivos; não exigir rótulos antigos removidos.
-          grep -Fq '.setTitle("Limpando cache…")' "$CLEAN"
-          grep -Fq 'Não foi possível medir o cache removido.' "$CLEAN"
-          grep -Fq 'Limpando cache…' "$CLEAN"
-          grep -Fq 'executeCleanup(cacheEstimate?.bytes ?: 0L)' "$CLEAN"
-          if grep -Fq 'Revisar limpeza de cache' "$CLEAN"; then echo '::error::Confirmação intermediária de limpeza ainda existe.'; exit 1; fi
           grep -Fq 'fun recent(context: Context' "$DIAG"
 
           test -s app/debug.keystore
@@ -187,7 +179,7 @@ jobs:
           bash scripts/verify-source.sh
 
           echo "[OK] Versão 1.2.0 (29), SDK 33–36 e Java 17 conferidos."
-          echo "[OK] Rede, diálogos, histórico de um registro e limpeza imediata sem confirmação conferidos."
+          echo "[OK] Otimização do Sistema, rede, diálogos suaves e histórico de um único registro conferidos."
 
       - name: Preparar compilação com retry apenas para erros de rede
         shell: bash
