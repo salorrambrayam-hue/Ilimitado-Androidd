@@ -1,32 +1,32 @@
-name: Build ILIMITADO APK 1.1.5 - Kotlin e ADB Retry
+name: Build ILIMITADO APK 1.1.6 - Diagnóstico Inteligente
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip"
+      - "ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-1-5-${{ github.ref }}
+  group: ilimitado-apk-1-1-6-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.5
+    name: Compilar ILIMITADO 1.1.6
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
@@ -34,7 +34,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Aceitar licenças e instalar SDK 36
+      - name: Aceitar licenças e instalar Android SDK 36
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -48,14 +48,14 @@ jobs:
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
-      - name: Encontrar, extrair e validar ZIP
+      - name: Encontrar, extrair e validar ZIP 1.1.6
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Não encontrei ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip na raiz do repositório. Envie o ZIP atualizado e execute novamente."
+            echo "::error::Não encontrei ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip na raiz do repositório. Envie esse ZIP e execute novamente."
             exit 1
           fi
           unzip -t "$ZIP_FILE"
@@ -79,6 +79,7 @@ jobs:
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           test -s "$PROJECT_DIR/app/build.gradle.kts"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt"
           test -s "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
           GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
           if [[ -z "$GRADLE_VERSION" ]]; then
@@ -92,38 +93,34 @@ jobs:
           echo "Projeto: $PROJECT_DIR"
           echo "Gradle: $GRADLE_VERSION"
 
-      - name: Configurar versão do Gradle do projeto
-        uses: gradle/actions/setup-gradle@v6
+      - name: Configurar Gradle do projeto
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
-          cache-provider: basic
+          cache-disabled: true
 
-      - name: Validar versão e correção Kotlin/ADB
+      - name: Validar versão, diagnóstico e recursos
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
-          grep -Fq 'versionCode = 24' app/build.gradle.kts
-          grep -Fq 'versionName = "1.1.5"' app/build.gradle.kts
+          grep -Fq 'versionCode = 25' app/build.gradle.kts
+          grep -Fq 'versionName = "1.1.6"' app/build.gradle.kts
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
-          grep -Fq 'onFinished = { found: Boolean, detail: String ->' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'CountDownLatch' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'allowEndpointRefresh = false' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
-          grep -Fq 'RetryWithRefreshedEndpoint' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
+          grep -Fq 'R.drawable.ic_system_optimization' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'DiagnosticCenter.audit(applicationContext)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          test -s app/src/main/res/drawable/ic_system_optimization.xml
+          test -s app/src/main/res/drawable/ic_device_panel.xml
+          test -s app/src/main/res/drawable/ic_diagnostic_ai.xml
           test -s app/debug.keystore
-          echo "Versão 1.1.5 (24), correção do callback mDNS, SDK 36 e recuperação ADB conferidos."
+          bash scripts/verify-source.sh
 
-      - name: Auditoria estática do projeto
-        working-directory: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: bash scripts/verify-source.sh
-
-      - name: Executar Gradle com repetição apenas para falha de rede
+      - name: Preparar compilador com uma nova tentativa para erros de rede
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -133,29 +130,30 @@ jobs:
           PROJECT_DIR="$1"
           TASK="$2"
           LABEL="$3"
-          LOG="$RUNNER_TEMP/gradle-${LABEL}.log"
-          cd "$PROJECT_DIR"
-
-          run_gradle() {
-            local refresh="$1"
-            local -a args=(--no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache)
-            if [[ "$refresh" == "refresh" ]]; then args+=(--refresh-dependencies); fi
+          LOG_DIR="$PROJECT_DIR/build-diagnostics"
+          mkdir -p "$LOG_DIR"
+          LOG="$LOG_DIR/gradle-${LABEL}.log"
+          : > "$LOG"
+          attempt=1
+          result=1
+          while [[ $attempt -le 2 ]]; do
+            args=(--no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache)
+            if [[ $attempt -eq 2 ]]; then args+=(--refresh-dependencies); fi
             set +e
             gradle "${args[@]}" "$TASK" 2>&1 | tee -a "$LOG"
-            local result=${PIPESTATUS[0]}
+            result=${PIPESTATUS[0]}
             set -e
-            return "$result"
-          }
-
-          : > "$LOG"
-          if run_gradle no-refresh; then exit 0; else result=$?; fi
-          if grep -Eiq 'Could not resolve|Could not (GET|HEAD|download)|Temporary failure in name resolution|UnknownHostException|Connection reset|Read timed out|timed out|HTTP 429|HTTP 502|HTTP 503|HTTP 504|status code 429|status code 502|status code 503|status code 504' "$LOG"; then
-            echo "::warning::Falha de rede ou resolução de dependência; repetindo uma vez com --refresh-dependencies."
-            if run_gradle refresh; then exit 0; else result=$?; fi
-          fi
-          echo "::error::Gradle falhou na tarefa $TASK. Diagnóstico do erro:"
-          grep -Ein 'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Caused by:|Compilation error|error:' "$LOG" | tail -n 120 || true
-          echo "Log completo: $LOG"
+            if [[ $result -eq 0 ]]; then exit 0; fi
+            if [[ $attempt -eq 1 ]] && grep -Eiq 'Could not resolve|Could not (GET|HEAD|download)|Temporary failure in name resolution|UnknownHostException|Connection reset|Read timed out|timed out|HTTP 429|HTTP 502|HTTP 503|HTTP 504|status code 429|status code 502|status code 503|status code 504' "$LOG"; then
+              echo "::warning::Erro possivelmente transitório de rede/dependência; repetindo uma vez com --refresh-dependencies."
+              attempt=2
+            else
+              break
+            fi
+          done
+          echo "::error::Gradle falhou em $TASK. Primeiros diagnósticos relevantes:"
+          grep -Ein 'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Caused by:|Compilation error|error:' "$LOG" | tail -n 100 || true
+          echo "Log salvo em $LOG"
           exit "$result"
           BASH
           chmod +x "$RUNNER_TEMP/gradle-retry.sh"
@@ -181,19 +179,19 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='24' versionName='1.1.5'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='25' versionName='1.1.6'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.5-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.6-Android-13-ao-16.apk"
           printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.5-Android-13-ao-16.apk > ILIMITADO-1.1.5-Android-13-ao-16.apk.sha256)
+          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.6-Android-13-ao-16.apk > ILIMITADO-1.1.6-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.5-Android-13-ao-16
+          name: ILIMITADO-1.1.6-Android-13-ao-16
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -202,9 +200,9 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-gradle-ilimitado-1.1.5-completos
+          name: logs-build-ilimitado-1.1.6
           path: |
-            ${{ runner.temp }}/gradle-*.log
+            ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
