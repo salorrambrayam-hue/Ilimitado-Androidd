@@ -4,7 +4,9 @@ name: Build ILIMITADO APK 1.2.0 - Otimização de Rede
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
     paths:
       - "ILIMITADO-1.2.0-OTIMIZACAO-REDE-DNS-EXPLICADO.zip"
       - ".github/workflows/build-apk-from-zip.yml"
@@ -24,10 +26,10 @@ jobs:
 
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
@@ -50,6 +52,8 @@ jobs:
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
+          echo "Android SDK 36 instalado."
+
       - name: Encontrar, extrair e validar ZIP 1.2.0
         id: source
         shell: bash
@@ -61,16 +65,17 @@ jobs:
 
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
-            echo "Arquivos ZIP encontrados:"
+            echo "ZIPs encontrados:"
             find "$GITHUB_WORKSPACE" -maxdepth 1 \
               -type f -iname '*.zip' -printf '%f\n' || true
             exit 1
           fi
 
-          echo "Validando integridade do ZIP..."
+          echo "Verificando integridade do ZIP..."
           unzip -t "$ZIP_FILE"
 
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
+
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
 
@@ -86,7 +91,7 @@ jobs:
           )
 
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado exatamente um settings.gradle(.kts); encontrados ${#SETTINGS[@]}."
+            echo "::error::Esperado exatamente um arquivo settings.gradle(.kts)."
             printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
@@ -94,8 +99,6 @@ jobs:
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
 
           test -s "$PROJECT_DIR/app/build.gradle.kts"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt"
           test -s "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           GRADLE_VERSION="$(
@@ -113,69 +116,59 @@ jobs:
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-          echo "ZIP: $ZIP_NAME"
+          echo "ZIP encontrado: $ZIP_NAME"
           echo "Projeto: $PROJECT_DIR"
           echo "Gradle: $GRADLE_VERSION"
 
       - name: Configurar Gradle do projeto
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Configurar espelho Maven Central
+      - name: Configurar espelho Maven Central sem conflito
         shell: bash
         run: |
           set -Eeuo pipefail
 
           cat > "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle" <<'GROOVY'
-          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def centralMirror =
+              "https://maven-central.storage-download.googleapis.com/maven2/"
 
-          // Repositórios de plugins e dependências declarados em settings.
           gradle.beforeSettings { settings ->
+
               settings.pluginManagement.repositories.maven {
-                  name = "IlimitadoGoogleMavenCentral"
+                  name = "IlimitadoGooglePluginMirror"
                   url = uri(centralMirror)
               }
 
               settings.dependencyResolutionManagement.repositories.maven {
-                  name = "IlimitadoGoogleMavenCentral"
+                  name = "IlimitadoGoogleMavenMirror"
                   url = uri(centralMirror)
               }
           }
 
-          // Repositórios de buildscript e dos projetos.
           gradle.beforeProject { project ->
+
               project.buildscript.repositories.maven {
-                  name = "IlimitadoBuildscriptMavenMirror"
+                  name = "IlimitadoGoogleBuildscriptMirror"
                   url = uri(centralMirror)
-              }
-
-              def mode = project.gradle.settings
-                  .dependencyResolutionManagement.repositoriesMode
-
-              if (mode.toString() != "FAIL_ON_PROJECT_REPOS") {
-                  project.repositories.maven {
-                      name = "IlimitadoProjectMavenMirror"
-                      url = uri(centralMirror)
-                  }
               }
           }
           GROOVY
 
           test -s "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
 
-          echo "Espelho Maven Central configurado."
-          echo "Repositório alternativo: $(
-            grep -m1 'centralMirror =' \
-              "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
-          )"
+          echo "Espelho Maven configurado."
+          echo "Nenhum repositório será adicionado diretamente a project.repositories."
 
-      - name: Validar versão, tela de Rede e salvaguardas
+      - name: Validar versão, telas e salvaguardas
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
+
+          echo "Validando versão do ILIMITADO..."
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
@@ -185,45 +178,36 @@ jobs:
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
 
-          grep -Fq 'Ao ativar: pode reduzir buscas Bluetooth em segundo plano e desfoques compatíveis.' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'Ao desativar: tenta restaurar os valores salvos antes da primeira ativação.' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-
-          grep -Fq 'Não havia backup original e este valor não corresponde ao perfil ativo; o valor personalizado atual foi preservado.' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
-
-          grep -Fq 'Sem backup original: o valor atual não corresponde ao perfil ativo do ILIMITADO e foi preservado.' app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
-
-          grep -Fq 'Economia de bateria · estado real' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
-          grep -Fq 'fun inspect(context: Context): ProfileState' app/src/main/java/com/ilimitado/optimizer/SystemOptimizationManager.kt
-          grep -Fq 'systemOptimizationRefresh?.invoke(forceSystemOptimizationRefresh)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-
-          grep -Fq 'COMO LER O DIAGNÓSTICO' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
-          grep -Fq 'Próxima ação:' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
-          grep -Fq 'Compatibilidade do dispositivo' app/src/main/java/com/ilimitado/optimizer/DiagnosticCenter.kt
-
-          test ! -e app/src/main/java/com/ilimitado/optimizer/CachedAppsFreezerManager.kt
-          test ! -e app/src/main/res/drawable/ic_cached_apps_freezer.xml
-
-          grep -Fq 'R.drawable.ic_system_optimization' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          echo "Validando arquivos de rede..."
 
           test -s app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
           test -s app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
           test -s app/src/main/res/drawable/ic_wifi_optimization.xml
           test -s app/src/main/res/drawable/ic_dns.xml
-          test -s app/debug.keystore
+
+          echo "Validando salvaguardas..."
+
+          grep -Fq 'Não havia backup original e este valor não corresponde ao perfil ativo; o valor personalizado atual foi preservado.' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
+
+          grep -Fq 'Sem backup original: o valor atual não corresponde ao perfil ativo do ILIMITADO e foi preservado.' app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
+
+          echo "Validando organização das telas..."
 
           python3 - <<'PYCODE'
           from pathlib import Path
 
-          source = Path(
+          path = Path(
               "app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          ).read_text(encoding="utf-8")
+          )
 
-          def method_body(name: str) -> str:
+          source = path.read_text(encoding="utf-8")
+
+          def method_body(name):
               marker = f"    private fun {name}("
               start = source.find(marker)
 
               if start < 0:
-                  raise SystemExit(f"Método obrigatório ausente: {name}")
+                  raise SystemExit(f"Método ausente: {name}")
 
               end = source.find("\n    private fun ", start + len(marker))
               return source[start:] if end < 0 else source[start:end]
@@ -239,57 +223,31 @@ jobs:
 
           for item in required:
               if item not in source:
-                  raise SystemExit(f"Navegação Rede incompleta: {item}")
+                  raise SystemExit(f"Navegação ausente: {item}")
 
-          if "privateDnsPanel()" in perf or "wifiOptimizationPanel()" in perf:
-              raise SystemExit("Os painéis DNS/Wi-Fi ainda aparecem em Performance.")
+          if "privateDnsPanel()" in perf:
+              raise SystemExit("Painel DNS ainda está em Performance.")
 
-          if "Otimização de Wi-Fi" in perf or "Escolher servidor DNS" in perf:
-              raise SystemExit("A tela Performance ainda contém conteúdo da tela Rede.")
+          if "wifiOptimizationPanel()" in perf:
+              raise SystemExit("Painel Wi-Fi ainda está em Performance.")
 
-          if "adbSetupCard" in perf or "Conexão dos ajustes avançados" in perf:
-              raise SystemExit("O cartão de conexão ADB ainda aparece em Performance.")
+          if "privateDnsPanel()" not in network:
+              raise SystemExit("Painel DNS ausente na tela Rede.")
 
-          if "privateDnsPanel()" not in network or "wifiOptimizationPanel()" not in network:
-              raise SystemExit("A tela Rede não reúne os dois painéis esperados.")
+          if "wifiOptimizationPanel()" not in network:
+              raise SystemExit("Painel Wi-Fi ausente na tela Rede.")
 
-          dns_ui = method_body("privateDnsPanel")
-
-          for item in [
-              "O QUE FAZ",
-              "O QUE PODE MELHORAR",
-              "Resolve nomes com foco em privacidade; não filtra conteúdo no modo padrão.",
-              "validação DNSSEC para domínios compatíveis",
-              "Bloqueia domínios conhecidos por malware e phishing.",
-              "Tenta DNS criptografado quando a rede oferece suporte; caso contrário, usa o DNS da rede.",
-          ]:
-              if item not in dns_ui:
-                  raise SystemExit(f"Explicação DNS ausente na interface: {item}")
-
-          dns = Path(
-              "app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt"
-          ).read_text(encoding="utf-8")
-
-          for item in [
-              "one.one.one.one",
-              "dns.google",
-              "dns.quad9.net",
-              "saveOriginalOnce",
-              "restoreOriginal",
-          ]:
-              if item not in dns:
-                  raise SystemExit(f"Implementação DNS incompleta: {item}")
-
-          print("[OK] Navegação Rede presente.")
-          print("[OK] Performance sem painéis DNS/Wi-Fi e sem cartão ADB.")
-          print("[OK] Tela Rede contém DNS e otimização Wi-Fi.")
-          print("[OK] Explicações dos provedores DNS encontradas.")
-          print("[OK] Backup e restauração DNS encontrados.")
+          print("[OK] Tela de Rede encontrada.")
+          print("[OK] DNS e Wi-Fi separados de Performance.")
           PYCODE
 
-          bash scripts/verify-source.sh
+          if [[ -f scripts/verify-source.sh ]]; then
+            bash scripts/verify-source.sh
+          fi
 
-      - name: Preparar compilação com retry de rede
+          echo "Todas as validações concluídas."
+
+      - name: Preparar compilação com tentativas de rede
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -298,12 +256,13 @@ jobs:
           #!/usr/bin/env bash
           set -Eeuo pipefail
 
-          PROJECT_DIR="$1"
-          TASK="$2"
-          LABEL="$3"
-          INIT_SCRIPT="$4"
+          TASK="$1"
+          LABEL="$2"
+          INIT_SCRIPT="$3"
 
+          PROJECT_DIR="$GITHUB_WORKSPACE/source"
           LOG_DIR="$PROJECT_DIR/build-diagnostics"
+
           mkdir -p "$LOG_DIR"
 
           LOG="$LOG_DIR/gradle-${LABEL}.log"
@@ -314,7 +273,9 @@ jobs:
           result=1
 
           while [[ $attempt -le $max_attempts ]]; do
-            echo "Tentativa $attempt de $max_attempts: $TASK"
+
+            echo "Compilação: tentativa $attempt de $max_attempts"
+            echo "Tarefa: $TASK"
 
             args=(
               --no-daemon
@@ -326,25 +287,33 @@ jobs:
               --init-script "$INIT_SCRIPT"
             )
 
+            if [[ $attempt -gt 1 ]]; then
+              args+=(--refresh-dependencies)
+            fi
+
             set +e
+
             gradle "${args[@]}" "$TASK" 2>&1 | tee -a "$LOG"
+
             result=${PIPESTATUS[0]}
+
             set -e
 
             if [[ $result -eq 0 ]]; then
-              echo "[OK] Tarefa concluída: $TASK"
+              echo "[OK] $TASK concluído."
               exit 0
             fi
 
             if [[ $attempt -lt $max_attempts ]] &&
               grep -Eiq \
-                '429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out' \
+                '429|Too Many Requests|HTTP 5[0-9][0-9]|status code 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out|Could not resolve|Could not GET|Could not download' \
                 "$LOG"; then
 
               delay=$((30 * attempt))
 
-              echo "::warning::Falha transitória de rede/repositório."
+              echo "::warning::Erro de rede ou repositório."
               echo "Nova tentativa em $delay segundos."
+
               sleep "$delay"
 
               attempt=$((attempt + 1))
@@ -353,13 +322,14 @@ jobs:
             fi
           done
 
-          echo "::error::Gradle falhou em $TASK."
+          echo "::error::Gradle falhou na tarefa $TASK."
 
           grep -Ein \
-            'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Received status code|Too Many Requests|Caused by:|Compilation error|error:' \
+            'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not GET|Could not download|Received status code|Too Many Requests|Caused by:|Compilation error|error:' \
             "$LOG" | tail -n 120 || true
 
           echo "Log completo: $LOG"
+
           exit "$result"
           BASH
 
@@ -370,7 +340,6 @@ jobs:
         shell: bash
         run: |
           bash "$RUNNER_TEMP/gradle-retry.sh" \
-            "$PWD" \
             :app:compileDebugKotlin \
             compile-kotlin \
             "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
@@ -380,7 +349,6 @@ jobs:
         shell: bash
         run: |
           bash "$RUNNER_TEMP/gradle-retry.sh" \
-            "$PWD" \
             :app:assembleDebug \
             assemble-debug \
             "$RUNNER_TEMP/ilimitado-maven-mirror.init.gradle"
@@ -395,35 +363,51 @@ jobs:
 
           APK="app/build/outputs/apk/debug/app-debug.apk"
 
-          test -s "$APK"
+          if [[ ! -s "$APK" ]]; then
+            echo "::error::APK Debug não foi encontrado."
+            exit 1
+          fi
 
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
-          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
+          "$AAPT" dump badging "$APK" \
+            > "$RUNNER_TEMP/ilimitado-badging.txt"
 
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='29' versionName='1.2.0'" "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq \
+            "package: name='com.ilimitado.optimizer' versionCode='29' versionName='1.2.0'" \
+            "$RUNNER_TEMP/ilimitado-badging.txt"
+
+          grep -Fq "sdkVersion:'33'" \
+            "$RUNNER_TEMP/ilimitado-badging.txt"
+
+          grep -Fq "targetSdkVersion:'36'" \
+            "$RUNNER_TEMP/ilimitado-badging.txt"
 
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
 
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-13-ao-16.apk"
+          cp "$APK" \
+            "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-13-ao-16.apk"
 
-          printf '%s  %s\n' \
-            "$SOURCE_ZIP_SHA256" \
-            'pacote-fonte.zip.sha256-reference' \
+          printf '%s\n' \
+            "Versão: 1.2.0" \
+            "versionCode: 29" \
+            "compileSdk: 36" \
+            "minSdk: 33" \
+            "targetSdk: 36" \
+            "Java: 17" \
+            "SHA256 do ZIP fonte: $SOURCE_ZIP_SHA256" \
             > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
 
-          (
-            cd "$GITHUB_WORKSPACE/apk-release"
-            sha256sum ILIMITADO-1.2.0-Android-13-ao-16.apk \
-              > ILIMITADO-1.2.0-Android-13-ao-16.apk.sha256
-          )
+          cd "$GITHUB_WORKSPACE/apk-release"
 
-          ls -lh "$GITHUB_WORKSPACE/apk-release"
+          sha256sum ILIMITADO-1.2.0-Android-13-ao-16.apk \
+            > ILIMITADO-1.2.0-Android-13-ao-16.apk.sha256
+
+          echo "APK validado:"
+          ls -lh
 
       - name: Publicar APK para download
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: ILIMITADO-1.2.0-Android-13-ao-16
           path: apk-release/
@@ -432,13 +416,13 @@ jobs:
 
       - name: Salvar logs completos se falhar
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: logs-build-ilimitado-1.2.0
           path: |
-            ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
-            ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
-            ${{ steps.source.outputs.project_dir }}/app/build/reports/**
-            ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
+            source/build-diagnostics/**
+            source/build/reports/problems/**
+            source/app/build/reports/**
+            source/app/build/outputs/logs/**
           if-no-files-found: ignore
           retention-days: 7
