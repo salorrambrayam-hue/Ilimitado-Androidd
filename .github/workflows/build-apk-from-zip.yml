@@ -1,27 +1,23 @@
-name: Build ILIMITADO APK 1.1.4 - Kotlin e ADB Retry
+name: Build ILIMITADO APK 1.1.5 - Kotlin e ADB Retry
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.4-CORRECAO-KOTLIN-ADB-RETRY.zip"
-      - "ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip"
-      - "ILIMITADO-fonte-atual.zip"
-      - "ilimitado-corrigido.zip"
-      - "ilimitado-corrigido(2).zip"
+      - "ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-1-4-${{ github.ref }}
+  group: ilimitado-apk-1-1-5-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.4
+    name: Compilar ILIMITADO 1.1.5
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -42,7 +38,6 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          # sdkmanager pode encerrar antes do comando yes; isso não deve abortar a aceitação.
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           set -o pipefail
@@ -58,25 +53,11 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE=""
-          for candidate in \
-            "ILIMITADO-1.1.4-CORRECAO-KOTLIN-ADB-RETRY.zip" \
-            "ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip" \
-            "ILIMITADO-fonte-atual.zip" \
-            "ilimitado-corrigido.zip" \
-            "ilimitado-corrigido(2).zip"
-          do
-            if [[ -s "$GITHUB_WORKSPACE/$candidate" ]]; then
-              ZIP_FILE="$GITHUB_WORKSPACE/$candidate"
-              break
-            fi
-          done
-
-          if [[ -z "$ZIP_FILE" ]]; then
-            echo "::error::Nenhum ZIP de código-fonte reconhecido encontrado na raiz."
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip"
+          if [[ ! -s "$ZIP_FILE" ]]; then
+            echo "::error::Não encontrei ILIMITADO-1.1.5-CORRECAO-KOTLIN-ADB-RETRY.zip na raiz do repositório. Envie o ZIP atualizado e execute novamente."
             exit 1
           fi
-
           unzip -t "$ZIP_FILE"
           SOURCE_DIR="$GITHUB_WORKSPACE/source"
           rm -rf "$SOURCE_DIR"
@@ -85,58 +66,64 @@ jobs:
 
           mapfile -t SETTINGS < <(
             find "$SOURCE_DIR" -type f \
-              -name settings.gradle.kts \
+              \( -name settings.gradle.kts -o -name settings.gradle \) \
               -not -path '*/.gradle/*' \
               -not -path '*/build/*' \
               -print
           )
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado exatamente um settings.gradle.kts; encontrados ${#SETTINGS[@]}."
+            echo "::error::Esperado exatamente um settings.gradle(.kts); encontrados ${#SETTINGS[@]}."
             printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
-
-          PROJECT_DIR="${SETTINGS[0]%/settings.gradle.kts}"
+          PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           test -s "$PROJECT_DIR/app/build.gradle.kts"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           test -s "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
+          if [[ -z "$GRADLE_VERSION" ]]; then
+            echo "::error::Não foi possível identificar a versão do Gradle no wrapper."
+            exit 1
+          fi
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+          echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "Fonte selecionada: $ZIP_FILE"
-          echo "Projeto extraído: $PROJECT_DIR"
+          echo "Fonte: $ZIP_FILE"
+          echo "Projeto: $PROJECT_DIR"
+          echo "Gradle: $GRADLE_VERSION"
 
-      - name: Configurar Gradle 8.11.1
+      - name: Configurar versão do Gradle do projeto
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.11.1"
+          gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-provider: basic
 
-      - name: Validar versão e correção ADB
+      - name: Validar versão e correção Kotlin/ADB
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
-          grep -Fq 'versionCode = 23' app/build.gradle.kts
-          grep -Fq 'versionName = "1.1.4"' app/build.gradle.kts
+          grep -Fq 'versionCode = 24' app/build.gradle.kts
+          grep -Fq 'versionName = "1.1.5"' app/build.gradle.kts
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
+          grep -Fq 'onFinished = { found: Boolean, detail: String ->' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'CountDownLatch' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           grep -Fq 'allowEndpointRefresh = false' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           grep -Fq 'RetryWithRefreshedEndpoint' app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt
           test -s app/debug.keystore
-          echo "Versão 1.1.4 (23), SDK 36 e recuperação ADB/Kotlin conferidos."
+          echo "Versão 1.1.5 (24), correção do callback mDNS, SDK 36 e recuperação ADB conferidos."
 
       - name: Auditoria estática do projeto
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: bash scripts/verify-source.sh
 
-      - name: Criar executor de Gradle com retry e log completo
+      - name: Executar Gradle com repetição apenas para falha de rede
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -161,23 +148,13 @@ jobs:
           }
 
           : > "$LOG"
-          if run_gradle no-refresh; then
-            exit 0
-          else
-            result=$?
-          fi
-
-          if grep -Eiq \
-            'Could not resolve|Could not (GET|HEAD|download)|Temporary failure in name resolution|UnknownHostException|Connection reset|Read timed out|timed out|HTTP 429|HTTP 502|HTTP 503|HTTP 504|status code 429|status code 502|status code 503|status code 504' \
-            "$LOG"; then
-            echo "::warning::Falha de rede/resolução de dependência detectada; tentando uma vez com --refresh-dependencies."
+          if run_gradle no-refresh; then exit 0; else result=$?; fi
+          if grep -Eiq 'Could not resolve|Could not (GET|HEAD|download)|Temporary failure in name resolution|UnknownHostException|Connection reset|Read timed out|timed out|HTTP 429|HTTP 502|HTTP 503|HTTP 504|status code 429|status code 502|status code 503|status code 504' "$LOG"; then
+            echo "::warning::Falha de rede ou resolução de dependência; repetindo uma vez com --refresh-dependencies."
             if run_gradle refresh; then exit 0; else result=$?; fi
           fi
-
-          echo "::error::Gradle falhou na tarefa $TASK. Trechos de diagnóstico:"
-          grep -Ein \
-            'e: file:|Unresolved reference|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Caused by:|Compilation error|error:' \
-            "$LOG" | tail -n 100 || true
+          echo "::error::Gradle falhou na tarefa $TASK. Diagnóstico do erro:"
+          grep -Ein 'e: file:|Unresolved reference|Argument type mismatch|Cannot infer type|What went wrong|Could not resolve|Could not (GET|HEAD|download)|Caused by:|Compilation error|error:' "$LOG" | tail -n 120 || true
           echo "Log completo: $LOG"
           exit "$result"
           BASH
@@ -204,19 +181,19 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='23' versionName='1.1.4'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='24' versionName='1.1.5'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.4-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.5-Android-13-ao-16.apk"
           printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.4-Android-13-ao-16.apk > ILIMITADO-1.1.4-Android-13-ao-16.apk.sha256)
+          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.5-Android-13-ao-16.apk > ILIMITADO-1.1.5-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.4-Android-13-ao-16
+          name: ILIMITADO-1.1.5-Android-13-ao-16
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -225,7 +202,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-gradle-ilimitado-1.1.4-completos
+          name: logs-gradle-ilimitado-1.1.5-completos
           path: |
             ${{ runner.temp }}/gradle-*.log
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
