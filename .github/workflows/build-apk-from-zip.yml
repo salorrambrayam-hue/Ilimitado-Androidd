@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS-ATUALIZADO.zip"
+      - "ILIMITADO-1.2.1-AI-ENGINE-CODIGO-FONTE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -32,7 +32,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
@@ -46,21 +45,21 @@ jobs:
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
-          test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
-          test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
           echo "Android SDK 36 instalado e verificado."
 
-      - name: Localizar, extrair e validar o ZIP do projeto
+      - name: Extrair e validar ZIP do código-fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.1-COMPATIBILIDADE-ANDROID-6-PLUS-ATUALIZADO.zip"
+          ZIP_NAME="ILIMITADO-1.2.1-AI-ENGINE-CODIGO-FONTE.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Arquivo não encontrado na raiz: $ZIP_NAME"
-            echo "ZIPs disponíveis na raiz:"
+            echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
+            echo "Arquivos ZIP encontrados na raiz:"
             find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
             exit 1
           fi
@@ -74,26 +73,32 @@ jobs:
           mapfile -t SETTINGS < <(
             find "$SOURCE_DIR" -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
-              -not -path '*/.gradle/*' \\
-              -not -path '*/build/*' \\
+              ! -path '*/.gradle/*' \
+              ! -path '*/build/*' \
               -print
           )
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "::error::Esperado um único settings.gradle(.kts); encontrados ${#SETTINGS[@]}"
+            echo "::error::Esperado exatamente um settings.gradle(.kts); encontrados ${#SETTINGS[@]}"
             printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
+          if [[ "$PROJECT_DIR" != "$SOURCE_DIR" ]]; then
+            echo "::error::O projeto precisa estar diretamente na raiz do ZIP, sem uma pasta externa."
+            echo "Projeto encontrado em: $PROJECT_DIR"
+            exit 1
+          fi
+
           for required in \
             build.gradle.kts \
             gradle.properties \
             gradle/wrapper/gradle-wrapper.properties \
             app/build.gradle.kts \
+            app/debug.keystore \
             app/src/main/AndroidManifest.xml \
             app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
             app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt \
-            app/debug.keystore \
             scripts/verify-source.sh; do
             if [[ ! -s "$PROJECT_DIR/$required" ]]; then
               echo "::error::Arquivo obrigatório ausente: $required"
@@ -104,14 +109,14 @@ jobs:
           GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
             "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
           if [[ -z "$GRADLE_VERSION" ]]; then
-            echo "::error::Não foi possível identificar a versão do Gradle no wrapper properties."
+            echo "::error::Não foi possível identificar a versão do Gradle."
             exit 1
           fi
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "Projeto extraído em: $PROJECT_DIR"
+          echo "Projeto extraído diretamente na raiz do ZIP."
           echo "Gradle: $GRADLE_VERSION"
 
       - name: Configurar Gradle
@@ -120,7 +125,7 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Verificar identidade, versão e AI Engine
+      - name: Validar versão, identidade e AI Engine
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -141,79 +146,36 @@ jobs:
           grep -Fq 'Nenhuma configuração foi modificada durante a verificação' "$ENGINE"
 
           bash scripts/verify-source.sh
-          echo "[OK] ILIMITADO 1.2.1 (30), Android mínimo API 23 e AI Engine verificados."
+          echo "[OK] Versão 1.2.1 (30), Android mínimo API 23 e AI Engine validados."
 
-      - name: Preparar executor Gradle com retry somente para falhas de rede
+      - name: Compilar código Kotlin
+        working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          cat > "$RUNNER_TEMP/gradle-run.sh" <<'BASH'
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          TASK="$1"
-          PROJECT_DIR="$2"
-          LOG_DIR="$PROJECT_DIR/build-diagnostics"
-          mkdir -p "$LOG_DIR"
-          LOG="$LOG_DIR/${TASK//:/_}.log"
-          attempt=1
-          max_attempts=3
-          result=1
-
-          cd "$PROJECT_DIR"
-          while [[ $attempt -le $max_attempts ]]; do
-            echo "Execução $attempt/$max_attempts: gradle $TASK"
-            args=(--no-daemon --stacktrace --warning-mode all --console=plain --no-configuration-cache --max-workers=2)
-            if [[ $attempt -gt 1 ]]; then args+=(--refresh-dependencies); fi
-
-            set +e
-            gradle "${args[@]}" "$TASK" 2>&1 | tee -a "$LOG"
-            result=${PIPESTATUS[0]}
-            set -e
-
-            if [[ $result -eq 0 ]]; then
-              echo "[OK] $TASK concluído."
-              exit 0
-            fi
-
-            if [[ $attempt -lt $max_attempts ]] && grep -Eiq \
-              '429|Too Many Requests|HTTP 5[0-9][0-9]|UnknownHostException|Temporary failure in name resolution|Connection reset|Read timed out|timed out|Could not resolve|Could not GET|Could not download' "$LOG"; then
-              sleep $((20 * attempt))
-              attempt=$((attempt + 1))
-            else
-              break
-            fi
-          done
-
-          echo "::error::Falha em $TASK. Erros relevantes:"
-          grep -Ein 'e: file:|Unresolved reference|Type mismatch|What went wrong|Could not resolve|Could not GET|Could not download|Caused by:|Compilation error|error:' "$LOG" | tail -n 100 || true
-          echo "Log completo: $LOG"
-          exit "$result"
-          BASH
-          chmod +x "$RUNNER_TEMP/gradle-run.sh"
-
-      - name: Compilar Kotlin
-        env:
-          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: bash "$RUNNER_TEMP/gradle-run.sh" :app:compileDebugKotlin "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace --warning-mode all --console=plain \
+            --no-configuration-cache --max-workers=2 :app:compileDebugKotlin
 
       - name: Gerar APK Debug
-        env:
-          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+        working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
-        run: bash "$RUNNER_TEMP/gradle-run.sh" :app:assembleDebug "$PROJECT_DIR"
+        run: |
+          set -Eeuo pipefail
+          gradle --no-daemon --stacktrace --warning-mode all --console=plain \
+            --no-configuration-cache --max-workers=2 :app:assembleDebug
 
-      - name: Validar APK e preparar arquivos
+      - name: Validar APK e preparar artefatos
         env:
           PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
           SOURCE_ZIP_SHA256: ${{ steps.source.outputs.zip_sha256 }}
+          GRADLE_VERSION: ${{ steps.source.outputs.gradle_version }}
         shell: bash
         run: |
           set -Eeuo pipefail
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
 
-          AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "package: name='com.ilimitado.optimizer' versionCode='30' versionName='1.2.1'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
@@ -230,7 +192,7 @@ jobs:
             echo "targetSdk: 36"
             echo "compileSdk: 36"
             echo "Java: 17"
-            echo "Gradle: ${{ steps.source.outputs.gradle_version }}"
+            echo "Gradle: $GRADLE_VERSION"
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           cd "$OUT"
@@ -245,13 +207,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publicar logs se a compilação falhar
+      - name: Publicar relatórios se houver falha
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: logs-build-ilimitado-1.2.1
           path: |
-            ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
