@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.0-REVISAO-TECNICA.zip"
+      - "ILIMITADO-1.2.0-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.0-REVISAO-TECNICA.zip"
+          ZIP_NAME="ILIMITADO-1.2.0-COMPATIBILIDADE-ANDROID-6-PLUS.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -160,11 +160,16 @@ jobs:
           grep -Fq 'versionCode = 29' "$BUILD"
           grep -Fq 'versionName = "1.2.0"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
-          grep -Fq 'minSdk = 33' "$BUILD"
+          grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
 
           test -s app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
           test -s app/src/main/java/com/ilimitado/optimizer/WifiOptimizationManager.kt
+          test -s app/src/main/java/com/ilimitado/optimizer/PlatformCompat.kt
+          grep -Fq 'private object Api30WindowInsets' "$MAIN"
+          grep -Fq 'systemWindowInsetTop' "$MAIN"
+          grep -Fq 'fun isSupported(): Boolean = Build.VERSION.SDK_INT >= 28' app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
+          grep -Fq 'Build.VERSION.SDK_INT < Build.VERSION_CODES.R' "$MAIN"
           test -s app/src/main/res/drawable/ic_wifi_optimization.xml
           test -s app/src/main/res/drawable/ic_dns.xml
 
@@ -178,7 +183,7 @@ jobs:
           test -s scripts/verify-source.sh
           bash scripts/verify-source.sh
 
-          echo "[OK] Versão 1.2.0 (29), SDK 33–36 e Java 17 conferidos."
+          echo "[OK] Versão 1.2.0 (29), Android mínimo API 23, SDK 36 e Java 17 conferidos."
           echo "[OK] Otimização do Sistema, rede, diálogos suaves e histórico de um único registro conferidos."
 
       - name: Preparar compilação com retry apenas para erros de rede
@@ -280,31 +285,31 @@ jobs:
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
 
           grep -Fq "package: name='com.ilimitado.optimizer' versionCode='29' versionName='1.2.0'" "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
 
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.2.0-Android-6-ou-superior.apk"
 
           printf '%s\n' \
             "Versão: 1.2.0" \
             "versionCode: 29" \
             "compileSdk: 36" \
-            "minSdk: 33" \
+            "minSdk: 23" \
             "targetSdk: 36" \
             "Java: 17" \
             "SHA256 do ZIP fonte: $SOURCE_ZIP_SHA256" \
             > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
 
           cd "$GITHUB_WORKSPACE/apk-release"
-          sha256sum ILIMITADO-1.2.0-Android-13-ao-16.apk \
-            > ILIMITADO-1.2.0-Android-13-ao-16.apk.sha256
+          sha256sum ILIMITADO-1.2.0-Android-6-ou-superior.apk \
+            > ILIMITADO-1.2.0-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.0-Android-13-ao-16
+          name: ILIMITADO-1.2.0-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
