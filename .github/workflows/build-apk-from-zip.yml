@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.1 - Pacote FINAL corrigido
+name: Build ILIMITADO APK 1.2.1 - Recuperação histórica
 
 on:
   workflow_dispatch:
@@ -31,8 +31,12 @@ jobs:
       SOURCE_ZIP_LEGACY: ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar repositório com histórico Git completo
         uses: actions/checkout@v4
+        with:
+          # A origem 1.2.1 foi removida da raiz em um commit posterior.
+          # O histórico completo permite recuperar o ZIP original sem reenviá-lo.
+          fetch-depth: 0
 
       - name: Identificar e extrair o pacote correto
         id: source
@@ -65,26 +69,86 @@ jobs:
           rm -rf "$EXTRACTED_PACKAGE" "$SOURCE_DIR"
           mkdir -p "$EXTRACTED_PACKAGE" "$SOURCE_DIR"
 
+          SOURCE_SHA256=""
+
+          # 1) Tenta recuperar o ZIP-fonte diretamente do histórico Git.
+          # O arquivo existiu na branch main e foi removido em commits posteriores.
+          if [[ -z "$SOURCE_PATH" ]]; then
+            echo "ZIP-fonte ausente na raiz. Procurando no histórico Git completo..."
+            for source_name in "$SOURCE_ZIP" "$SOURCE_ZIP_LEGACY"; do
+              while IFS= read -r historical_commit; do
+                [[ -n "$historical_commit" ]] || continue
+                if git cat-file -e "$historical_commit:$source_name" 2>/dev/null; then
+                  recovered="$RUNNER_TEMP/$source_name"
+                  git show "$historical_commit:$source_name" > "$recovered"
+                  if [[ -s "$recovered" ]]; then
+                    SOURCE_PATH="$recovered"
+                    echo "Código-fonte recuperado do commit $historical_commit ($source_name)."
+                    break 2
+                  fi
+                fi
+              done < <(git log --all --full-history --format='%H' -- "$source_name")
+            done
+          fi
+
           if [[ -n "$SOURCE_PATH" ]]; then
-            echo "ZIP de código-fonte encontrado diretamente na raiz: $(basename "$SOURCE_PATH")"
+            echo "Usando ZIP de código-fonte: $(basename "$SOURCE_PATH")"
             unzip -t "$SOURCE_PATH"
             unzip -q "$SOURCE_PATH" -d "$SOURCE_DIR"
             SOURCE_SHA256="$(sha256sum "$SOURCE_PATH" | awk '{print $1}')"
-          elif [[ -n "$PACKAGE_PATH" ]]; then
-            echo "Pacote encontrado: $(basename "$PACKAGE_PATH")"
-            echo "Validando integridade do pacote..."
+          else
+            # 2) Tenta os pacotes completos na raiz.
+            PACKAGE_PATH=""
+            for candidate in \
+              "$GITHUB_WORKSPACE/$PACKAGE_ZIP" \
+              "$GITHUB_WORKSPACE/$PACKAGE_ZIP_LEGACY"; do
+              if [[ -s "$candidate" ]]; then
+                PACKAGE_PATH="$candidate"
+                break
+              fi
+            done
+
+            # 3) Se também foram removidos da raiz, recupera os pacotes do histórico.
+            if [[ -z "$PACKAGE_PATH" ]]; then
+              echo "Nenhum pacote completo na raiz. Procurando pacotes no histórico Git..."
+              for package_name in "$PACKAGE_ZIP" "$PACKAGE_ZIP_LEGACY"; do
+                while IFS= read -r historical_commit; do
+                  [[ -n "$historical_commit" ]] || continue
+                  if git cat-file -e "$historical_commit:$package_name" 2>/dev/null; then
+                    recovered="$RUNNER_TEMP/$package_name"
+                    git show "$historical_commit:$package_name" > "$recovered"
+                    if [[ -s "$recovered" ]]; then
+                      PACKAGE_PATH="$recovered"
+                      echo "Pacote recuperado do commit $historical_commit ($package_name)."
+                      break 2
+                    fi
+                  fi
+                done < <(git log --all --full-history --format='%H' -- "$package_name")
+              done
+            fi
+
+            if [[ -z "$PACKAGE_PATH" ]]; then
+              echo "::error::Não foi possível localizar o ZIP-fonte nem um pacote completo, nem na raiz nem no histórico Git."
+              echo "Arquivos ZIP disponíveis na raiz:"
+              find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
+              echo "Histórico de arquivos-fonte consultado:"
+              git log --all --oneline -- "$SOURCE_ZIP" "$SOURCE_ZIP_LEGACY" || true
+              exit 1
+            fi
+
+            echo "Validando pacote completo: $(basename "$PACKAGE_PATH")"
             unzip -t "$PACKAGE_PATH"
             unzip -q "$PACKAGE_PATH" -d "$EXTRACTED_PACKAGE"
 
-            SOURCE_PATH="$(find "$EXTRACTED_PACKAGE" -type f \
+            PACKAGED_SOURCE="$(find "$EXTRACTED_PACKAGE" -type f \
               \( -iname "$SOURCE_ZIP" -o -iname "$SOURCE_ZIP_LEGACY" \) \
               -print -quit)"
 
-            if [[ -n "$SOURCE_PATH" && -s "$SOURCE_PATH" ]]; then
-              echo "ZIP-fonte encontrado dentro do pacote: $(basename "$SOURCE_PATH")"
-              unzip -t "$SOURCE_PATH"
-              unzip -q "$SOURCE_PATH" -d "$SOURCE_DIR"
-              SOURCE_SHA256="$(sha256sum "$SOURCE_PATH" | awk '{print $1}')"
+            if [[ -n "$PACKAGED_SOURCE" && -s "$PACKAGED_SOURCE" ]]; then
+              echo "ZIP-fonte interno encontrado: $(basename "$PACKAGED_SOURCE")"
+              unzip -t "$PACKAGED_SOURCE"
+              unzip -q "$PACKAGED_SOURCE" -d "$SOURCE_DIR"
+              SOURCE_SHA256="$(sha256sum "$PACKAGED_SOURCE" | awk '{print $1}')"
             else
               mapfile -t PACKAGED_SETTINGS < <(
                 find "$EXTRACTED_PACKAGE" -type f \
@@ -92,24 +156,14 @@ jobs:
                   -not -path '*/.gradle/*' -not -path '*/build/*' -print
               )
               if [[ ${#PACKAGED_SETTINGS[@]} -ne 1 ]]; then
-                echo "::error::O pacote foi extraído, mas não contém um ZIP-fonte reconhecido nem um projeto Gradle único."
-                echo "Arquivos encontrados dentro do pacote:"
+                echo "::error::O pacote não contém ZIP-fonte reconhecido nem um projeto Gradle único."
                 find "$EXTRACTED_PACKAGE" -maxdepth 6 -type f -print || true
                 exit 1
               fi
-              echo "Projeto Gradle encontrado diretamente dentro do pacote."
+              echo "Projeto Gradle identificado diretamente dentro do pacote."
               SOURCE_DIR="$(dirname "${PACKAGED_SETTINGS[0]}")"
               SOURCE_SHA256="$(find "$SOURCE_DIR" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
             fi
-          else
-            echo "::error::Não encontrei o pacote atualizado nem o ZIP de código-fonte."
-            echo "Arquivos ZIP disponíveis na raiz:"
-            find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
-            echo "Nomes de pacote aceitos:"
-            printf '%s\n' "$PACKAGE_ZIP" "$PACKAGE_ZIP_LEGACY"
-            echo "Nomes de código-fonte aceitos:"
-            printf '%s\n' "$SOURCE_ZIP" "$SOURCE_ZIP_LEGACY"
-            exit 1
           fi
 
           mapfile -t SETTINGS < <(
