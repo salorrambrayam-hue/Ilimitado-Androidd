@@ -1,23 +1,23 @@
-name: Build ILIMITADO APK 1.1.6 - Diagnóstico Inteligente
+name: Build ILIMITADO APK 1.1.7 - Correção Kotlin
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip"
+      - "ILIMITADO-1.1.7-CORRECAO-KOTLIN-STEPRESULT.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-apk-1-1-6-${{ github.ref }}
+  group: ilimitado-apk-1-1-7-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.6
+    name: Compilar ILIMITADO 1.1.7
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -48,14 +48,14 @@ jobs:
           test -s "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
           test -x "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
 
-      - name: Encontrar, extrair e validar ZIP 1.1.6
+      - name: Encontrar, extrair e validar ZIP 1.1.7
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-1.1.7-CORRECAO-KOTLIN-STEPRESULT.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Não encontrei ILIMITADO-1.1.6-DIAGNOSTICO-INTELIGENTE.zip na raiz do repositório. Envie esse ZIP e execute novamente."
+            echo "::error::Não encontrei ILIMITADO-1.1.7-CORRECAO-KOTLIN-STEPRESULT.zip na raiz do repositório. Envie esse ZIP e execute novamente."
             exit 1
           fi
           unzip -t "$ZIP_FILE"
@@ -106,13 +106,18 @@ jobs:
           set -Eeuo pipefail
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' app/build.gradle.kts
-          grep -Fq 'versionCode = 25' app/build.gradle.kts
-          grep -Fq 'versionName = "1.1.6"' app/build.gradle.kts
+          grep -Fq 'versionCode = 26' app/build.gradle.kts
+          grep -Fq 'versionName = "1.1.7"' app/build.gradle.kts
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
           grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
           grep -Fq 'R.drawable.ic_system_optimization' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'r.results.joinToString("; ") { "${it.step.key}: ${it.st} — ${it.note}" }' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          if grep -Fq 'r.results.joinToString("; ") { "${it.key}: ${it.st} — ${it.note}" }' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt; then
+            echo "::error::Acesso inválido it.key em RefreshRate.StepResult detectado."
+            exit 1
+          fi
           grep -Fq 'DiagnosticCenter.audit(applicationContext)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           test -s app/src/main/res/drawable/ic_system_optimization.xml
           test -s app/src/main/res/drawable/ic_device_panel.xml
@@ -179,19 +184,19 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='25' versionName='1.1.6'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='26' versionName='1.1.7'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'33'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           mkdir -p "$GITHUB_WORKSPACE/apk-release"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.6-Android-13-ao-16.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-release/ILIMITADO-1.1.7-Android-13-ao-16.apk"
           printf '%s  %s\n' "$SOURCE_ZIP_SHA256" 'pacote-fonte.zip.sha256-reference' > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
-          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.6-Android-13-ao-16.apk > ILIMITADO-1.1.6-Android-13-ao-16.apk.sha256)
+          (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.1.7-Android-13-ao-16.apk > ILIMITADO-1.1.7-Android-13-ao-16.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
 
       - name: Publicar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.6-Android-13-ao-16
+          name: ILIMITADO-1.1.7-Android-13-ao-16
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -200,7 +205,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.1.6
+          name: logs-build-ilimitado-1.1.7
           path: |
             ${{ steps.source.outputs.project_dir }}/build-diagnostics/**
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
