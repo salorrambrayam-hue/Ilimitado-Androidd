@@ -1,10 +1,11 @@
-name: Build ILIMITADO APK 1.2.1 - Correção Kotlin e Testes
+name: Build ILIMITADO APK 1.2.1 - Pacote FINAL corrigido
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
+      - "ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO-FINAL.zip"
       - "ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO.zip"
       - "ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ-CORRIGIDO.zip"
       - "ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip"
@@ -24,7 +25,8 @@ jobs:
     timeout-minutes: 90
 
     env:
-      PACKAGE_ZIP: ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO.zip
+      PACKAGE_ZIP: ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO-FINAL.zip
+      PACKAGE_ZIP_LEGACY: ILIMITADO-1.2.1-PACOTE-GITHUB-ACTIONS-CORRIGIDO.zip
       SOURCE_ZIP: ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ-CORRIGIDO.zip
       SOURCE_ZIP_LEGACY: ILIMITADO-1.2.1-VALIDACAO-ROBUSTEZ.zip
 
@@ -37,37 +39,78 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          PACKAGE_PATH="$GITHUB_WORKSPACE/$PACKAGE_ZIP"
-          SOURCE_PATH="$GITHUB_WORKSPACE/$SOURCE_ZIP"
 
-          if [[ -s "$SOURCE_PATH" ]]; then
-            echo "Foi encontrado o ZIP de código-fonte diretamente na raiz."
-          elif [[ -s "$PACKAGE_PATH" ]]; then
-            echo "Foi encontrado o pacote completo. Verificando integridade..."
-            unzip -t "$PACKAGE_PATH"
-            mkdir -p "$RUNNER_TEMP/ilimitado-package"
-            unzip -q "$PACKAGE_PATH" -d "$RUNNER_TEMP/ilimitado-package"
-            SOURCE_PATH="$(find "$RUNNER_TEMP/ilimitado-package" -type f \
-              \( -name "$SOURCE_ZIP" -o -name "$SOURCE_ZIP_LEGACY" \) -print -quit)"
-            if [[ -z "$SOURCE_PATH" || ! -s "$SOURCE_PATH" ]]; then
-              echo "::error::O pacote completo não contém um ZIP-fonte reconhecido."
-              echo "Nomes aceitos: $SOURCE_ZIP ou $SOURCE_ZIP_LEGACY"
-              find "$RUNNER_TEMP/ilimitado-package" -maxdepth 5 -type f -print
-              exit 1
+          PACKAGE_PATH=""
+          for candidate in \
+            "$GITHUB_WORKSPACE/$PACKAGE_ZIP" \
+            "$GITHUB_WORKSPACE/$PACKAGE_ZIP_LEGACY"; do
+            if [[ -s "$candidate" ]]; then
+              PACKAGE_PATH="$candidate"
+              break
             fi
-            echo "ZIP-fonte encontrado: $(basename "$SOURCE_PATH")"
+          done
+
+          SOURCE_PATH=""
+          for candidate in \
+            "$GITHUB_WORKSPACE/$SOURCE_ZIP" \
+            "$GITHUB_WORKSPACE/$SOURCE_ZIP_LEGACY"; do
+            if [[ -s "$candidate" ]]; then
+              SOURCE_PATH="$candidate"
+              break
+            fi
+          done
+
+          EXTRACTED_PACKAGE="$RUNNER_TEMP/ilimitado-package"
+          SOURCE_DIR="$GITHUB_WORKSPACE/source"
+          rm -rf "$EXTRACTED_PACKAGE" "$SOURCE_DIR"
+          mkdir -p "$EXTRACTED_PACKAGE" "$SOURCE_DIR"
+
+          if [[ -n "$SOURCE_PATH" ]]; then
+            echo "ZIP de código-fonte encontrado diretamente na raiz: $(basename "$SOURCE_PATH")"
+            unzip -t "$SOURCE_PATH"
+            unzip -q "$SOURCE_PATH" -d "$SOURCE_DIR"
+            SOURCE_SHA256="$(sha256sum "$SOURCE_PATH" | awk '{print $1}')"
+          elif [[ -n "$PACKAGE_PATH" ]]; then
+            echo "Pacote encontrado: $(basename "$PACKAGE_PATH")"
+            echo "Validando integridade do pacote..."
+            unzip -t "$PACKAGE_PATH"
+            unzip -q "$PACKAGE_PATH" -d "$EXTRACTED_PACKAGE"
+
+            SOURCE_PATH="$(find "$EXTRACTED_PACKAGE" -type f \
+              \( -iname "$SOURCE_ZIP" -o -iname "$SOURCE_ZIP_LEGACY" \) \
+              -print -quit)"
+
+            if [[ -n "$SOURCE_PATH" && -s "$SOURCE_PATH" ]]; then
+              echo "ZIP-fonte encontrado dentro do pacote: $(basename "$SOURCE_PATH")"
+              unzip -t "$SOURCE_PATH"
+              unzip -q "$SOURCE_PATH" -d "$SOURCE_DIR"
+              SOURCE_SHA256="$(sha256sum "$SOURCE_PATH" | awk '{print $1}')"
+            else
+              mapfile -t PACKAGED_SETTINGS < <(
+                find "$EXTRACTED_PACKAGE" -type f \
+                  \( -name settings.gradle.kts -o -name settings.gradle \) \
+                  -not -path '*/.gradle/*' -not -path '*/build/*' -print
+              )
+              if [[ ${#PACKAGED_SETTINGS[@]} -ne 1 ]]; then
+                echo "::error::O pacote foi extraído, mas não contém um ZIP-fonte reconhecido nem um projeto Gradle único."
+                echo "Arquivos encontrados dentro do pacote:"
+                find "$EXTRACTED_PACKAGE" -maxdepth 6 -type f -print || true
+                exit 1
+              fi
+              echo "Projeto Gradle encontrado diretamente dentro do pacote."
+              SOURCE_DIR="$(dirname "${PACKAGED_SETTINGS[0]}")"
+              SOURCE_SHA256="$(find "$SOURCE_DIR" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+            fi
           else
             echo "::error::Não encontrei o pacote atualizado nem o ZIP de código-fonte."
             echo "Arquivos ZIP disponíveis na raiz:"
             find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
+            echo "Nomes de pacote aceitos:"
+            printf '%s\n' "$PACKAGE_ZIP" "$PACKAGE_ZIP_LEGACY"
+            echo "Nomes de código-fonte aceitos:"
+            printf '%s\n' "$SOURCE_ZIP" "$SOURCE_ZIP_LEGACY"
             exit 1
           fi
-
-          unzip -t "$SOURCE_PATH"
-          SOURCE_DIR="$GITHUB_WORKSPACE/source"
-          rm -rf "$SOURCE_DIR"
-          mkdir -p "$SOURCE_DIR"
-          unzip -q "$SOURCE_PATH" -d "$SOURCE_DIR"
 
           mapfile -t SETTINGS < <(
             find "$SOURCE_DIR" -type f \
@@ -90,10 +133,10 @@ jobs:
           [[ -n "$GRADLE_VERSION" ]] || { echo "::error::Não foi possível identificar a versão do Gradle."; exit 1; }
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "source_sha256=$(sha256sum "$SOURCE_PATH" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "project_dir=$PROJECT_DIR"
-          echo "gradle_version=$GRADLE_VERSION"
-          echo "source_sha256=$(sha256sum "$SOURCE_PATH" | awk '{print $1}')"
+          echo "source_sha256=$SOURCE_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Projeto: $PROJECT_DIR"
+          echo "Gradle do wrapper: $GRADLE_VERSION"
+          echo "SHA-256 da origem: $SOURCE_SHA256"
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -208,7 +251,7 @@ jobs:
             "targetSdk: 36" \
             "Gradle: 8.11.1" \
             "Java: 17" \
-            "SHA256 do código-fonte: $SOURCE_SHA256" \
+            "SHA256 da origem: $SOURCE_SHA256" \
             > "$GITHUB_WORKSPACE/apk-release/ORIGEM-DO-BUILD.txt"
           (cd "$GITHUB_WORKSPACE/apk-release" && sha256sum ILIMITADO-1.2.1-Android-6-ou-superior.apk > ILIMITADO-1.2.1-Android-6-ou-superior.apk.sha256)
           ls -lh "$GITHUB_WORKSPACE/apk-release"
