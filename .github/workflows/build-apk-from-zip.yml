@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (34)
+name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (35)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 34
+    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 35
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -153,7 +153,7 @@ jobs:
           grep -Fq 'O pareamento foi salvo, mas a conexão ADB ainda não foi configurada' "$ADB_BRIDGE"
           grep -Fq 'return markedPaired && key.isFile && key.length() > 0L' "$ADB_BRIDGE"
           grep -Fq 'if (uid != "2000")' "$ADB_BRIDGE"
-          grep -Fq 'result.unsupported' "$ADB_BRIDGE"
+          grep -Fq 'val unsupported: Boolean' "$ADB_BRIDGE"
           grep -Fq 'writeSetting(client' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
           grep -Fq 'rollbackFailures' app/src/main/java/com/ilimitado/optimizer/SystemOptimizationManager.kt
           grep -Fq 'app_standby_adb_backup_v2' app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt
