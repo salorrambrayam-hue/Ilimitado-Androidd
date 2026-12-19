@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (35)
+name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (36)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 35
+    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 36
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -104,6 +104,8 @@ jobs:
           grep -Fq 'compileSdk = 36' app/build.gradle.kts
           grep -Fq 'minSdk = 33' app/build.gradle.kts
           grep -Fq 'targetSdk = 36' app/build.gradle.kts
+          grep -Fq 'com.flyfishxu:kadb-android:2.1.1' app/build.gradle.kts
+          if grep -Fq 'com.flyfishxu:kadb-android:2.1.5' app/build.gradle.kts; then echo 'Kadb 2.1.5 exige Android API 37 e não é compatível com este toolchain API 36/AGP 8.9.1'; exit 1; fi
           test -s app/debug.keystore
           MAIN=app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           DNS=app/src/main/java/com/ilimitado/optimizer/PrivateDnsManager.kt
