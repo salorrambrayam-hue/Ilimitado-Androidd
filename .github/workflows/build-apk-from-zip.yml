@@ -1,11 +1,11 @@
-name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (37)
+name: Build ILIMITADO APK 1.1.2 - ADB Porta Dinâmica (38)
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
     paths:
-      - "ILIMITADO-1.1.2-REVISAO-ADB-COMPATIBILIDADE-WORKFLOW(37).zip"
+      - "ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip"
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — pacote 37
+    name: Compilar ILIMITADO 1.1.2 — pacote 38
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -28,9 +28,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP='ILIMITADO-1.1.2-REVISAO-ADB-COMPATIBILIDADE-WORKFLOW(37).zip'
+          ZIP='ILIMITADO-1.1.2-CORRECAO-ADB-PORTA-DINAMICA-WORKFLOW(38).zip'
           if [[ ! -s "$ZIP" ]]; then
-            echo "::error::Não encontrei $ZIP na raiz do repositório. Envie o ZIP 37 para a raiz e execute novamente."
+            echo "::error::Não encontrei $ZIP na raiz do repositório. Envie o ZIP 38 para a raiz e execute novamente."
             exit 1
           fi
           unzip -t "$ZIP"
@@ -108,7 +108,13 @@ jobs:
           print('Correção de escopo panelBg confirmada.')
           PY_PANEL
           test -s app/debug.keystore
-          echo 'Identidade 1.1.2 (21), API 36 e kadb 2.1.1 conferidos.'
+          ADB='app/src/main/java/com/ilimitado/optimizer/AdbShellBridge.kt'
+          PAIR='app/src/main/java/com/ilimitado/optimizer/WirelessAdbPairingManager.kt'
+          grep -Fq 'ECONNREFUSED' "$ADB"
+          grep -Fq 'invalidateRefusedEndpoint' "$ADB"
+          grep -Fq 'forceRefresh: Boolean = false' "$PAIR"
+          grep -Fq 'ATUALIZAR PORTA DE CONEXÃO AUTOMATICAMENTE' "$MAIN"
+          echo 'Identidade 1.1.2 (21), API 36, kadb 2.1.1 e correção de endpoint dinâmico conferidos.'
 
       - name: Auditoria estática do projeto
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -148,7 +154,7 @@ jobs:
       - name: Publicar APK como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.1.2-Android-13-ao-16-pacote-37
+          name: ILIMITADO-1.1.2-Android-13-ao-16-pacote-38
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -157,7 +163,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-gradle-ilimitado-pacote-37
+          name: logs-gradle-ilimitado-pacote-38
           path: |
             **/build/reports/problems/**
             **/build/outputs/logs/**
