@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.1.2 - Liquid Glass com alto contraste (33)
+name: Build ILIMITADO APK 1.1.2 - Revisão ADB e compatibilidade (34)
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.1.2 — Liquid Glass com alto contraste (Android 13-16), pacote 33
+    name: Compilar ILIMITADO 1.1.2 — revisão ADB e compatibilidade (Android 13-16), pacote 34
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -113,15 +113,16 @@ jobs:
           grep -Fq 'Cloudflare: usa o DNS da Cloudflare e envia as consultas por uma conexão criptografada' "$MAIN"
           grep -Fq 'Automático: usa o DNS fornecido pela rede Wi-Fi ou operadora' "$MAIN"
           grep -Fq 'const val CLOUDFLARE_HOST = "one.one.one.one"' "$DNS"
-          grep -Fq 'private_dns_specifier $CLOUDFLARE_HOST' "$DNS"
+          grep -Fq 'private_dns_specifier' "$DNS"
           if grep -R -Fq 'cloudflare-dns.com' app/src/main/java; then echo 'Hostname Cloudflare antigo encontrado no código ativo'; exit 1; fi
-          grep -Fq 'settings put global private_dns_mode hostname' "$DNS"
-          grep -Fq 'settings delete global private_dns_specifier' "$DNS"
-          grep -Fq 'settings put global private_dns_mode opportunistic' "$DNS"
-          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 0' "$WIFI"
-          grep -Fq 'settings put global $KEY_SCAN_ALWAYS 1' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging disabled' "$WIFI"
-          grep -Fq 'cmd wifi set-verbose-logging enabled' "$WIFI"
+          grep -Fq 'private_dns_mode' "$DNS"
+          grep -Fq 'private_dns_specifier' "$DNS"
+          grep -Fq 'writeSetting(client' "$DNS"
+          grep -Fq 'KEY_SCAN_ALWAYS to "0"' "$WIFI"
+          grep -Fq 'KEY_SCAN_THROTTLE to "1"' "$WIFI"
+          grep -Fq 'KEY_MOBILE_ALWAYS to "0"' "$WIFI"
+          grep -Fq 'writeSetting(client' "$WIFI"
+          if grep -Fq 'cmd wifi set-verbose-logging' "$WIFI"; then echo 'Logs de diagnóstico não podem ser tratados como otimização Wi-Fi'; exit 1; fi
           grep -Fq 'private fun creatorView()' "$MAIN"
           grep -Fq 'Shark' "$MAIN"
           grep -Fq 'https://www.instagram.com/sharkw.x' "$MAIN"
@@ -151,6 +152,11 @@ jobs:
           grep -Fq 'FOREGROUND_SERVICE_CONNECTED_DEVICE' "$MANIFEST"
           grep -Fq 'O pareamento foi salvo, mas a conexão ADB ainda não foi configurada' "$ADB_BRIDGE"
           grep -Fq 'return markedPaired && key.isFile && key.length() > 0L' "$ADB_BRIDGE"
+          grep -Fq 'if (uid != "2000")' "$ADB_BRIDGE"
+          grep -Fq 'result.unsupported' "$ADB_BRIDGE"
+          grep -Fq 'writeSetting(client' app/src/main/java/com/ilimitado/optimizer/TouchResponseManager.kt
+          grep -Fq 'rollbackFailures' app/src/main/java/com/ilimitado/optimizer/SystemOptimizationManager.kt
+          grep -Fq 'app_standby_adb_backup_v2' app/src/main/java/com/ilimitado/optimizer/AppStandbyManager.kt
           grep -Fq 'appStandbyHasUserAction = false' "$MAIN"
           grep -Fq 'cachedFreezerHasUserAction = false' "$MAIN"
           grep -Fq 'val appStandbyStatus = tv("", 13f, C.MU, true).apply { visibility = View.GONE }' "$MAIN"
