@@ -125,6 +125,36 @@ jobs:
               print("[OK] MainActivity.kt: propriedade EditText já corrigida no ZIP.")
           else:
               raise SystemExit("Patch EditText: trecho esperado não encontrado; build interrompido.")
+
+          text = main.read_text(encoding="utf-8")
+          replacements = [
+              (
+                  "override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View = styled(position, true)",
+                  "override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = styled(position, true)",
+                  "assinatura de ArrayAdapter.getView",
+              ),
+              (
+                  "override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View = styled(position, false)",
+                  "override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = styled(position, false)",
+                  "assinatura de ArrayAdapter.getDropDownView",
+              ),
+              (
+                  'popupBackground = shape(Color.parseColor("#211A36"), dpf(14), Color.parseColor("#584477"), dp(1))',
+                  'setPopupBackgroundDrawable(shape(Color.parseColor("#211A36"), dpf(14), Color.parseColor("#584477"), dp(1)))',
+                  "fundo do Spinner",
+              ),
+          ]
+          for old, new, label in replacements:
+              if old in text:
+                  if text.count(old) != 1:
+                      raise SystemExit(f"Patch {label}: ocorrência ambígua; build interrompido.")
+                  text = text.replace(old, new, 1)
+                  print(f"[FIX] MainActivity.kt: {label} corrigida.")
+              elif new in text:
+                  print(f"[OK] MainActivity.kt: {label} já corrigida no ZIP.")
+              else:
+                  raise SystemExit(f"Patch {label}: trecho esperado não encontrado; build interrompido.")
+          main.write_text(text, encoding="utf-8")
           PYFIX
 
           for required in \
@@ -184,6 +214,9 @@ jobs:
           grep -Fq 'private fun runAiEngineScan(force: Boolean)' "$MAIN"
           grep -Fq 'enum class Feature' "$ENGINE"
           grep -Fq 'Nenhuma configuração foi modificada durante a verificação' "$ENGINE"
+          grep -Fq 'override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup)' "$MAIN"
+          grep -Fq 'setPopupBackgroundDrawable(shape(Color.parseColor("#211A36")' "$MAIN"
+          ! grep -Fq 'popupBackground =' "$MAIN"
           grep -Fq 'fun validateGameOperation(' "$ENGINE"
           grep -Fq 'fun applyProfile(context: Context, packageName: String, selected: GameSettings)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
           ! grep -Eiq 'pm[[:space:]]+clear|cmd[[:space:]]+package[[:space:]]+clear|CACHE_ONLY|clearCache\(' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt app/src/main/java/com/ilimitado/optimizer/MainActivity.kt app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
