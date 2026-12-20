@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.3.1 - limpeza de cache existente
+name: Build ILIMITADO 1.2.7 - Central de Jogos
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.3.1-APERFEICOAMENTO-LIMPEZA-CACHE.zip"
+      - "ILIMITADO-1.2.7-CENTRAL-DE-JOGOS.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-3-1-limpeza-cache-${{ github.ref }}
+  group: ilimitado-1-2-7-central-jogos-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.3.1
+    name: Compilar ILIMITADO 1.2.7
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -36,7 +36,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar SDK Android 36
+      - name: Instalar Android SDK 36
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -50,12 +50,12 @@ jobs:
           test -s "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
 
-      - name: Extrair e validar ZIP-fonte
+      - name: Extrair e validar o código-fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.3.1-APERFEICOAMENTO-LIMPEZA-CACHE.zip"
+          ZIP_NAME="ILIMITADO-1.2.7-CENTRAL-DE-JOGOS.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
@@ -68,7 +68,7 @@ jobs:
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
           mapfile -t SETTINGS < <(
-            find "$SOURCE_DIR" -maxdepth 2 -type f \
+            find "$SOURCE_DIR" -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
               ! -path '*/.gradle/*' ! -path '*/build/*' -print
           )
@@ -79,18 +79,24 @@ jobs:
           fi
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           if [[ "$PROJECT_DIR" != "$SOURCE_DIR" ]]; then
-            echo "::error::O projeto precisa estar na raiz do ZIP, sem pasta externa."
+            echo "::error::O projeto precisa estar diretamente na raiz do ZIP."
             exit 1
           fi
+          test -s "$PROJECT_DIR/app/build.gradle.kts"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
-          test -s "$PROJECT_DIR/CATALOGO_COMANDOS_ADB_XIAOMI_1.2.9.md"
-          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
-          [[ -n "$GRADLE_VERSION" ]] || { echo "::error::Versão Gradle não identificada."; exit 1; }
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GamesCenterScreen.kt"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GameSessionOverlay.kt"
+          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          test -s "$WRAPPER"
+          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$WRAPPER" | head -n 1)"
+          if [[ -z "$GRADLE_VERSION" ]]; then
+            echo "::error::Não foi possível detectar a versão do Gradle do projeto."
+            exit 1
+          fi
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "Projeto: $PROJECT_DIR; Gradle: $GRADLE_VERSION"
 
       - name: Configurar Gradle do projeto
         uses: gradle/actions/setup-gradle@v4
@@ -98,36 +104,37 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Validar versão, remoção do painel e comando de limpeza integrado
+      - name: Validar versão e Central de Jogos
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          MANAGER="app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
-          CACHE="app/src/main/java/com/ilimitado/optimizer/AdbCacheCleaner.kt"
-          CLEAN="app/src/main/java/com/ilimitado/optimizer/CleanScreen.kt"
+          AI="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
+          MANAGER="app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
+          SCREEN="app/src/main/java/com/ilimitado/optimizer/GamesCenterScreen.kt"
+          OVERLAY="app/src/main/java/com/ilimitado/optimizer/GameSessionOverlay.kt"
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 39' "$BUILD"
-          grep -Fq 'versionName = "1.3.1"' "$BUILD"
+          grep -Fq 'versionCode = 35' "$BUILD"
+          grep -Fq 'versionName = "1.2.7"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
-          grep -Fq 'cmd package bg-dexopt-job' "$MANAGER"
-          grep -Fq 'val command = "pm trim-caches 1073741824"' "$CACHE"
-          grep -Fq 'cmd package trim-caches 1073741824' "$CACHE"
-          grep -Fq 'AdbCacheCleaner.trim(context)' "$CLEAN"
-          ! grep -Fq 'advancedCommandsPanel()' "$MAIN"
-          ! grep -Fq '20 AÇÕES AVANÇADAS ADB' "$MAIN"
-          ! grep -Fq 'AdvancedActionsManager' "$MAIN"
-          test ! -e app/src/main/java/com/ilimitado/optimizer/AdvancedActionsManager.kt
-          test ! -e CATALOGO_ACOES_EXECUTAVEIS_1.3.0.md
-          grep -Fq 'pm trim-caches 1073741824' README.md
-          ! grep -REiq 'pm[[:space:]]+compile|speed-profile|compileAppWithSpeedProfile|listThirdPartyPackages|AppCompileResult|Otimizar um aplicativo específico' app/src/main/java
+          grep -Fq 'Screen.GAMES' "$MAIN"
+          grep -Fq 'GamesCenterScreen' "$MAIN"
+          grep -Fq 'validateGameOperation' "$AI"
+          grep -Fq 'cmd game list-modes' "$MANAGER"
+          grep -Fq 'cmd deviceidle whitelist' "$MANAGER"
+          grep -Fq 'cmd package compile -m speed -f' "$MANAGER"
+          grep -Fq 'pm clear --cache-only' "$MANAGER"
+          grep -Fq 'FrameCompleted' app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt
+          grep -Fq 'Settings.canDrawOverlays' "$OVERLAY" "$SCREEN"
+          grep -Fq 'android.permission.SYSTEM_ALERT_WINDOW' app/src/main/AndroidManifest.xml
           bash scripts/verify-source.sh
+          echo "[OK] ILIMITADO 1.2.7 (35): Central de Jogos integrada; versão preservada."
 
-      - name: Compilar Kotlin
+      - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -155,15 +162,15 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='39' versionName='1.3.1'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='35' versionName='1.2.7'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.3.1-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.7-Central-de-Jogos.apk"
           {
-            echo "Versão: 1.3.1"
-            echo "versionCode: 39"
+            echo "Versão: 1.2.7"
+            echo "versionCode: 35"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -171,23 +178,26 @@ jobs:
             echo "Java: 17"
             echo "Gradle: $GRADLE_VERSION"
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
+            echo "Central de Jogos: integrada"
+            echo "Build: compilado e validado pelo workflow"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
-          (cd "$OUT" && sha256sum ILIMITADO-1.3.1-Android-6-ou-superior.apk > ILIMITADO-1.3.1-Android-6-ou-superior.apk.sha256)
-          ls -lh "$OUT"
+          cd "$OUT"
+          sha256sum ILIMITADO-1.2.7-Central-de-Jogos.apk > ILIMITADO-1.2.7-Central-de-Jogos.apk.sha256
+          ls -lh
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.3.1-Android-6-ou-superior
+          name: ILIMITADO-1.2.7-Central-de-Jogos
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publicar logs se falhar
+      - name: Publicar logs caso a compilação falhe
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.3.1
+          name: logs-build-ilimitado-1.2.7-central-de-jogos
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
