@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.7 - Sem Central de Jogos
+name: Build ILIMITADO APK 1.2.8 - Catálogo ADB Xiaomi
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.7-SEM-CENTRAL-DE-JOGOS.zip"
+      - "ILIMITADO-1.2.8-COMANDOS-ADB-XIAOMI.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-7-sem-central-${{ github.ref }}
+  group: ilimitado-1-2-8-adb-xiaomi-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.7
+    name: Compilar ILIMITADO 1.2.8
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -36,7 +36,7 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar Android SDK 36
+      - name: Instalar SDK Android 36
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -50,12 +50,12 @@ jobs:
           test -s "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
 
-      - name: Extrair e validar o código-fonte
+      - name: Extrair e validar ZIP-fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.7-SEM-CENTRAL-DE-JOGOS.zip"
+          ZIP_NAME="ILIMITADO-1.2.8-COMANDOS-ADB-XIAOMI.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
@@ -68,7 +68,7 @@ jobs:
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
           mapfile -t SETTINGS < <(
-            find "$SOURCE_DIR" -type f \
+            find "$SOURCE_DIR" -maxdepth 2 -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
               ! -path '*/.gradle/*' ! -path '*/build/*' -print
           )
@@ -79,23 +79,18 @@ jobs:
           fi
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           if [[ "$PROJECT_DIR" != "$SOURCE_DIR" ]]; then
-            echo "::error::O projeto precisa estar diretamente na raiz do ZIP."
+            echo "::error::O projeto precisa estar na raiz do ZIP, sem pasta externa."
             exit 1
           fi
-          test -s "$PROJECT_DIR/app/build.gradle.kts"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          test ! -e "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
-          test ! -e "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt"
-          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-          test -s "$WRAPPER"
-          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$WRAPPER" | head -n 1)"
-          if [[ -z "$GRADLE_VERSION" ]]; then
-            echo "::error::Não foi possível detectar a versão do Gradle do projeto."
-            exit 1
-          fi
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt"
+          test -s "$PROJECT_DIR/CATALOGO_COMANDOS_ADB_XIAOMI_1.2.8.md"
+          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
+          [[ -n "$GRADLE_VERSION" ]] || { echo "::error::Versão Gradle não identificada."; exit 1; }
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "Projeto: $PROJECT_DIR; Gradle: $GRADLE_VERSION"
 
       - name: Configurar Gradle do projeto
         uses: gradle/actions/setup-gradle@v4
@@ -103,33 +98,21 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Validar versão e remoção da Central de Jogos
+      - name: Validar versão e novo recurso ART
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          BUILD="app/build.gradle.kts"
-          MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          AI="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
-          grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 35' "$BUILD"
-          grep -Fq 'versionName = "1.2.7"' "$BUILD"
-          grep -Fq 'compileSdk = 36' "$BUILD"
-          grep -Fq 'minSdk = 23' "$BUILD"
-          grep -Fq 'targetSdk = 36' "$BUILD"
-          ! grep -Fq 'Screen.GAMES' "$MAIN"
-          ! grep -Fq 'gamesCenterView' "$MAIN"
-          ! grep -Fq 'GamesCenterManager' "$MAIN" "$AI"
-          ! grep -Fq 'GameSessionAdvisor' "$MAIN" "$AI"
-          ! grep -Fq 'angle_gl_driver_selection' "$MAIN" "$AI"
-          ! grep -Fq 'validateGameOperation' "$AI"
-          test ! -e app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          test ! -e app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt
-          test ! -e app/src/main/res/drawable/ic_nav_games.xml
+          grep -Fq 'versionCode = 36' app/build.gradle.kts
+          grep -Fq 'versionName = "1.2.8"' app/build.gradle.kts
+          grep -Fq 'fun listThirdPartyPackages(context: Context)' app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt
+          grep -Fq 'fun compileAppWithSpeedProfile(context: Context, packageName: String)' app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt
+          grep -Fq 'pm compile -m speed-profile -f -v $packageName' app/src/main/java/com/ilimitado/optimizer/SystemMaintenanceManager.kt
+          grep -Fq 'Otimizar um aplicativo específico' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'CATALOGO_COMANDOS_ADB_XIAOMI_1.2.8.md' README.md
           bash scripts/verify-source.sh
-          echo "[OK] ILIMITADO 1.2.7 (35): Central de Jogos e referências ativas removidas."
 
-      - name: Compilar código Kotlin
+      - name: Compilar Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -157,15 +140,15 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='35' versionName='1.2.7'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='36' versionName='1.2.8'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.7-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.8-Android-6-ou-superior.apk"
           {
-            echo "Versão: 1.2.7"
-            echo "versionCode: 35"
+            echo "Versão: 1.2.8"
+            echo "versionCode: 36"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -173,25 +156,23 @@ jobs:
             echo "Java: 17"
             echo "Gradle: $GRADLE_VERSION"
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
-            echo "Central de Jogos: removida"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
-          cd "$OUT"
-          sha256sum ILIMITADO-1.2.7-Android-6-ou-superior.apk > ILIMITADO-1.2.7-Android-6-ou-superior.apk.sha256
-          ls -lh
+          (cd "$OUT" && sha256sum ILIMITADO-1.2.8-Android-6-ou-superior.apk > ILIMITADO-1.2.8-Android-6-ou-superior.apk.sha256)
+          ls -lh "$OUT"
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.7-Android-6-ou-superior
+          name: ILIMITADO-1.2.8-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publicar logs caso a compilação falhe
+      - name: Publicar logs se falhar
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.7
+          name: logs-build-ilimitado-1.2.8
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
