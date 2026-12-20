@@ -90,6 +90,43 @@ jobs:
             exit 1
           fi
 
+          # Corrige de forma idempotente os dois erros de compilação Kotlin
+          # encontrados no primeiro build da Central de Jogos.
+          python3 - "$PROJECT_DIR" <<'PYFIX'
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          manager = root / "app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
+          main = root / "app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+
+          text = manager.read_text(encoding="utf-8")
+          old = "        if (command.success && after != null && packageName !in after) {"
+          new = "        return if (command.success && after != null && packageName !in after) {"
+          if old in text:
+              if text.count(old) != 1:
+                  raise SystemExit("Patch Doze: ocorrência ambígua; build interrompido.")
+              manager.write_text(text.replace(old, new, 1), encoding="utf-8")
+              print("[FIX] GamesCenterManager.kt: retorno explícito da restauração Doze.")
+          elif new in text:
+              print("[OK] GamesCenterManager.kt: retorno Doze já corrigido no ZIP.")
+          else:
+              raise SystemExit("Patch Doze: trecho esperado não encontrado; build interrompido.")
+
+          text = main.read_text(encoding="utf-8")
+          old = "            singleLine = true"
+          new = "            isSingleLine = true"
+          if old in text:
+              if text.count(old) != 1:
+                  raise SystemExit("Patch EditText: ocorrência ambígua; build interrompido.")
+              main.write_text(text.replace(old, new, 1), encoding="utf-8")
+              print("[FIX] MainActivity.kt: propriedade EditText corrigida.")
+          elif new in text:
+              print("[OK] MainActivity.kt: propriedade EditText já corrigida no ZIP.")
+          else:
+              raise SystemExit("Patch EditText: trecho esperado não encontrado; build interrompido.")
+          PYFIX
+
           for required in \
             build.gradle.kts \
             gradle.properties \
