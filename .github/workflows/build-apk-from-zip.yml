@@ -7,7 +7,7 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.2-CENTRAL-DE-JOGOS-CODIGO-FONTE.zip"
+      - "ILIMITADO-1.2.2-CENTRAL-DE-JOGOS-CODIGO-FONTE-ATUALIZADO.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.2-CENTRAL-DE-JOGOS-CODIGO-FONTE.zip"
+          ZIP_NAME="ILIMITADO-1.2.2-CENTRAL-DE-JOGOS-CODIGO-FONTE-ATUALIZADO.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
