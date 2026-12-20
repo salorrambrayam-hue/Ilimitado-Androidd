@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.1 - AI Engine
+name: Build ILIMITADO APK 1.2.1 - Central de Jogos
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.1-AI-ENGINE-CODIGO-FONTE.zip"
+      - "ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-CODIGO-FONTE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-1-ai-engine-${{ github.ref }}
+  group: ilimitado-1-2-1-central-de-jogos-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.1
+    name: Compilar ILIMITADO 1.2.1 + Central de Jogos
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.1-AI-ENGINE-CODIGO-FONTE.zip"
+          ZIP_NAME="ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-CODIGO-FONTE.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -99,6 +99,9 @@ jobs:
             app/src/main/AndroidManifest.xml \
             app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
             app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt \
+            app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt \
+            app/src/main/res/drawable/ic_nav_games.xml \
+            .github/workflows/build-apk-from-zip.yml \
             scripts/verify-source.sh; do
             if [[ ! -s "$PROJECT_DIR/$required" ]]; then
               echo "::error::Arquivo obrigatório ausente: $required"
@@ -144,9 +147,12 @@ jobs:
           grep -Fq 'private fun runAiEngineScan(force: Boolean)' "$MAIN"
           grep -Fq 'enum class Feature' "$ENGINE"
           grep -Fq 'Nenhuma configuração foi modificada durante a verificação' "$ENGINE"
+          grep -Fq 'fun validateGameOperation(' "$ENGINE"
+          grep -Fq 'fun applyProfile(context: Context, packageName: String, selected: GameSettings)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq 'cmd package clear --cache-only $packageName' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
 
           bash scripts/verify-source.sh
-          echo "[OK] Versão 1.2.1 (30), Android mínimo API 23 e AI Engine validados."
+          echo "[OK] Versão 1.2.1 (30), Android mínimo API 23, AI Engine e Central de Jogos validados."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -183,7 +189,7 @@ jobs:
 
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.1-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk"
           {
             echo "Versão: 1.2.1"
             echo "versionCode: 30"
@@ -196,13 +202,13 @@ jobs:
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           cd "$OUT"
-          sha256sum ILIMITADO-1.2.1-Android-6-ou-superior.apk > ILIMITADO-1.2.1-Android-6-ou-superior.apk.sha256
+          sha256sum ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk > ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.1-Android-6-ou-superior
+          name: ILIMITADO-1.2.1-CENTRAL-DE-JOGOS-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
