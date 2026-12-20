@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.4 - Game Session Advisor
+name: Build ILIMITADO APK 1.2.5 - ANGLE Graphics
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.4-GAME-SESSION-ADVISOR.zip"
+      - "ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-4-game-session-advisor-${{ github.ref }}
+  group: ilimitado-1-2-5-angle-graphics-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.4 + Game Session Advisor
+    name: Compilar ILIMITADO 1.2.5 + ANGLE Graphics
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.4-GAME-SESSION-ADVISOR.zip"
+          ZIP_NAME="ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -207,16 +207,24 @@ jobs:
           ADVISOR="app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt"
 
           test -s "$ADVISOR"
-          grep -Fq 'gameSessionAdvisorPanel(packageName, entry?.installed == true)' "$MAIN"
+          ! grep -Fq 'gameSessionAdvisorPanel(' "$MAIN"
+          ! grep -Fq 'ANÁLISE DE SESSÃO' "$MAIN"
           grep -Fq 'GameSessionAdvisor.formatRecommendations(report)' "$MAIN"
+          grep -Fq 'angleGraphicsPipelineView(packageName, entry?.installed == true)' "$MAIN"
+          grep -Fq 'fun applyAngleDriver(context: Context, packageName: String, driver: String)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq 'fun restoreAngleDriver(context: Context, packageName: String)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq 'angle_gl_driver_selection_pkgs' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq '"0.85"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq '"0.75"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          grep -Fq '"0.65"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
           grep -Fq 'THERMAL_STATUS_CRITICAL' "$ADVISOR"
           grep -Fq 'fun generalGuide()' "$ADVISOR"
           ! grep -Eiq 'NukeTouchInjector|MacroPinTarget|thermal_limit_refresh_rate|scaling_governor|/sys/class/(kgsl|devfreq)' "$ADVISOR"
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 32' "$BUILD"
-          grep -Fq 'versionName = "1.2.4"' "$BUILD"
+          grep -Fq 'versionCode = 33' "$BUILD"
+          grep -Fq 'versionName = "1.2.5"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
@@ -236,7 +244,7 @@ jobs:
           ! grep -Eiq 'pm[[:space:]]+clear|cmd[[:space:]]+package[[:space:]]+clear|CACHE_ONLY|clearCache\(' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt app/src/main/java/com/ilimitado/optimizer/MainActivity.kt app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
 
           bash scripts/verify-source.sh
-          echo "[OK] Versão 1.2.4 (32), AI Engine, Central de Jogos e Game Session Advisor validados."
+          echo "[OK] Versão 1.2.5 (33), ANGLE por pacote, escalas e remoção da análise de sessão validados."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -267,16 +275,16 @@ jobs:
 
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='32' versionName='1.2.4'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='33' versionName='1.2.5'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
 
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE-Android-6-ou-superior.apk"
           {
-            echo "Versão: 1.2.4"
-            echo "versionCode: 32"
+            echo "Versão: 1.2.5"
+            echo "versionCode: 33"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -286,13 +294,13 @@ jobs:
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           cd "$OUT"
-          sha256sum ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk > ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk.sha256
+          sha256sum ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE-Android-6-ou-superior.apk > ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior
+          name: ILIMITADO-1.2.5-ANGLE-GRAFICOS-FREE-FIRE-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -301,7 +309,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.4
+          name: logs-build-ilimitado-1.2.5
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
