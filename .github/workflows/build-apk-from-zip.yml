@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.6 - ANGLE Safe Recovery
+name: Build ILIMITADO APK 1.2.7 - Sem Central de Jogos
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO.zip"
+      - "ILIMITADO-1.2.7-SEM-CENTRAL-DE-JOGOS.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-6-angle-safe-recovery-${{ github.ref }}
+  group: ilimitado-1-2-7-sem-central-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.6 + ANGLE Safe Recovery
+    name: Compilar ILIMITADO 1.2.7
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -40,217 +40,94 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          set -o pipefail
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
           test -s "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
-          echo "Android SDK 36 instalado e verificado."
 
-      - name: Extrair e validar ZIP do código-fonte
+      - name: Extrair e validar o código-fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO.zip"
+          ZIP_NAME="ILIMITADO-1.2.7-SEM-CENTRAL-DE-JOGOS.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
-
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
-            echo "Arquivos ZIP encontrados na raiz:"
             find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -iname '*.zip' -printf '%f\n' || true
             exit 1
           fi
-
           unzip -tq "$ZIP_FILE"
           SOURCE_DIR="$RUNNER_TEMP/ilimitado-source"
           rm -rf "$SOURCE_DIR"
           mkdir -p "$SOURCE_DIR"
           unzip -q "$ZIP_FILE" -d "$SOURCE_DIR"
-
           mapfile -t SETTINGS < <(
             find "$SOURCE_DIR" -type f \
               \( -name settings.gradle.kts -o -name settings.gradle \) \
-              ! -path '*/.gradle/*' \
-              ! -path '*/build/*' \
-              -print
+              ! -path '*/.gradle/*' ! -path '*/build/*' -print
           )
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
             echo "::error::Esperado exatamente um settings.gradle(.kts); encontrados ${#SETTINGS[@]}"
             printf '%s\n' "${SETTINGS[@]:-nenhum}"
             exit 1
           fi
-
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
           if [[ "$PROJECT_DIR" != "$SOURCE_DIR" ]]; then
-            echo "::error::O projeto precisa estar diretamente na raiz do ZIP, sem uma pasta externa."
-            echo "Projeto encontrado em: $PROJECT_DIR"
+            echo "::error::O projeto precisa estar diretamente na raiz do ZIP."
             exit 1
           fi
-
-          # Corrige de forma idempotente os dois erros de compilação Kotlin
-          # encontrados no primeiro build da Central de Jogos.
-          python3 - "$PROJECT_DIR" <<'PYFIX'
-          from pathlib import Path
-          import sys
-
-          root = Path(sys.argv[1])
-          manager = root / "app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
-          main = root / "app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-
-          text = manager.read_text(encoding="utf-8")
-          old = "        if (command.success && after != null && packageName !in after) {"
-          new = "        return if (command.success && after != null && packageName !in after) {"
-          if old in text:
-              if text.count(old) != 1:
-                  raise SystemExit("Patch Doze: ocorrência ambígua; build interrompido.")
-              manager.write_text(text.replace(old, new, 1), encoding="utf-8")
-              print("[FIX] GamesCenterManager.kt: retorno explícito da restauração Doze.")
-          elif new in text:
-              print("[OK] GamesCenterManager.kt: retorno Doze já corrigido no ZIP.")
-          else:
-              raise SystemExit("Patch Doze: trecho esperado não encontrado; build interrompido.")
-
-          text = main.read_text(encoding="utf-8")
-          old = "            singleLine = true"
-          new = "            isSingleLine = true"
-          if old in text:
-              if text.count(old) != 1:
-                  raise SystemExit("Patch EditText: ocorrência ambígua; build interrompido.")
-              main.write_text(text.replace(old, new, 1), encoding="utf-8")
-              print("[FIX] MainActivity.kt: propriedade EditText corrigida.")
-          elif new in text:
-              print("[OK] MainActivity.kt: propriedade EditText já corrigida no ZIP.")
-          else:
-              raise SystemExit("Patch EditText: trecho esperado não encontrado; build interrompido.")
-
-          text = main.read_text(encoding="utf-8")
-          replacements = [
-              (
-                  "override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View = styled(position, true)",
-                  "override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = styled(position, true)",
-                  "assinatura de ArrayAdapter.getView",
-              ),
-              (
-                  "override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View = styled(position, false)",
-                  "override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View = styled(position, false)",
-                  "assinatura de ArrayAdapter.getDropDownView",
-              ),
-              (
-                  'popupBackground = shape(Color.parseColor("#211A36"), dpf(14), Color.parseColor("#584477"), dp(1))',
-                  'setPopupBackgroundDrawable(shape(Color.parseColor("#211A36"), dpf(14), Color.parseColor("#584477"), dp(1)))',
-                  "fundo do Spinner",
-              ),
-          ]
-          for old, new, label in replacements:
-              if old in text:
-                  if text.count(old) != 1:
-                      raise SystemExit(f"Patch {label}: ocorrência ambígua; build interrompido.")
-                  text = text.replace(old, new, 1)
-                  print(f"[FIX] MainActivity.kt: {label} corrigida.")
-              elif new in text:
-                  print(f"[OK] MainActivity.kt: {label} já corrigida no ZIP.")
-              else:
-                  raise SystemExit(f"Patch {label}: trecho esperado não encontrado; build interrompido.")
-          main.write_text(text, encoding="utf-8")
-          PYFIX
-
-          for required in \
-            build.gradle.kts \
-            gradle.properties \
-            gradle/wrapper/gradle-wrapper.properties \
-            app/build.gradle.kts \
-            app/debug.keystore \
-            app/src/main/AndroidManifest.xml \
-            app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
-            app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt \
-            app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt \
-            app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt \
-            app/src/main/res/drawable/ic_nav_games.xml \
-            .github/workflows/build-apk-from-zip.yml \
-            scripts/verify-source.sh; do
-            if [[ ! -s "$PROJECT_DIR/$required" ]]; then
-              echo "::error::Arquivo obrigatório ausente: $required"
-              exit 1
-            fi
-          done
-
-          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' \
-            "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)"
+          test -s "$PROJECT_DIR/app/build.gradle.kts"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          test ! -e "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt"
+          test ! -e "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt"
+          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          test -s "$WRAPPER"
+          GRADLE_VERSION="$(sed -nE 's#.*gradle-([0-9]+(\.[0-9]+)*)-(bin|all)\.zip.*#\1#p' "$WRAPPER" | head -n 1)"
           if [[ -z "$GRADLE_VERSION" ]]; then
-            echo "::error::Não foi possível identificar a versão do Gradle."
+            echo "::error::Não foi possível detectar a versão do Gradle do projeto."
             exit 1
           fi
-
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$GRADLE_VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "Projeto extraído diretamente na raiz do ZIP."
-          echo "Gradle: $GRADLE_VERSION"
 
-      - name: Configurar Gradle
+      - name: Configurar Gradle do projeto
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Validar versão, identidade e AI Engine
+      - name: Validar versão e remoção da Central de Jogos
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          ENGINE="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
-          ADVISOR="app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt"
-
-          test -s "$ADVISOR"
-          ! grep -Fq 'gameSessionAdvisorPanel(' "$MAIN"
-          ! grep -Fq 'ANÁLISE DE SESSÃO' "$MAIN"
-          grep -Fq 'GameSessionAdvisor.formatRecommendations(report)' "$MAIN"
-          grep -Fq 'angleGraphicsPipelineView(packageName, entry?.installed == true)' "$MAIN"
-          grep -Fq 'fun applyAngleDriver(context: Context, packageName: String, driver: String)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'fun restoreAngleDriver(context: Context, packageName: String)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'angle_gl_driver_selection_pkgs' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'fun diagnoseAngleSettings(context: Context)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'fun openAnglePreferences(context: Context)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'fun repairAngleListsAndApply(context: Context, packageName: String, driver: String)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'Reparar listas ANGLE e aplicar driver' "$MAIN"
-          grep -Fq 'Diagnosticar listas ANGLE' "$MAIN"
-          grep -Fq 'Abrir preferências ANGLE do Android' "$MAIN"
-          grep -Fq '"0.85"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq '"0.75"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq '"0.65"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'THERMAL_STATUS_CRITICAL' "$ADVISOR"
-          grep -Fq 'fun generalGuide()' "$ADVISOR"
-          ! grep -Eiq 'NukeTouchInjector|MacroPinTarget|thermal_limit_refresh_rate|scaling_governor|/sys/class/(kgsl|devfreq)' "$ADVISOR"
-
-          grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
+          AI="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 34' "$BUILD"
-          grep -Fq 'versionName = "1.2.6"' "$BUILD"
+          grep -Fq 'versionCode = 35' "$BUILD"
+          grep -Fq 'versionName = "1.2.7"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
-          grep -Fq 'private fun runAiEngineScan(force: Boolean)' "$MAIN"
-          grep -Fq 'enum class Feature' "$ENGINE"
-          grep -Fq 'Nenhuma configuração foi modificada durante a verificação' "$ENGINE"
-          grep -Fq 'override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup)' "$MAIN"
-          grep -Fq 'setPopupBackgroundDrawable(shape(Color.parseColor("#211A36")' "$MAIN"
-          ! grep -Fq 'popupBackground =' "$MAIN"
-          grep -Fq 'fun validateGameOperation(' "$ENGINE"
-          grep -Fq 'fun applyProfile(context: Context, packageName: String, selected: GameSettings)' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'private const val MODE_CUSTOM = "custom"' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'private fun supportsCustomGameSet(client: Kadb): Boolean' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'cmd game set --downscale $downscale --fps $fps $packageName' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          grep -Fq 'Personalizado (Game Manager)' "$MAIN"
-          grep -Fq 'não equivale a habilitar o modo Desempenho nativo' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
-          ! grep -Eiq 'pm[[:space:]]+clear|cmd[[:space:]]+package[[:space:]]+clear|CACHE_ONLY|clearCache\(' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt app/src/main/java/com/ilimitado/optimizer/MainActivity.kt app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
-
+          ! grep -Fq 'Screen.GAMES' "$MAIN"
+          ! grep -Fq 'gamesCenterView' "$MAIN"
+          ! grep -Fq 'GamesCenterManager' "$MAIN" "$AI"
+          ! grep -Fq 'GameSessionAdvisor' "$MAIN" "$AI"
+          ! grep -Fq 'angle_gl_driver_selection' "$MAIN" "$AI"
+          ! grep -Fq 'validateGameOperation' "$AI"
+          test ! -e app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt
+          test ! -e app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt
+          test ! -e app/src/main/res/drawable/ic_nav_games.xml
           bash scripts/verify-source.sh
-          echo "[OK] Versão 1.2.6 (34), ANGLE por pacote, escalas e remoção da análise de sessão validados."
+          echo "[OK] ILIMITADO 1.2.7 (35): Central de Jogos e referências ativas removidas."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -278,19 +155,17 @@ jobs:
           set -Eeuo pipefail
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='34' versionName='1.2.6'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='35' versionName='1.2.7'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
-
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.7-Android-6-ou-superior.apk"
           {
-            echo "Versão: 1.2.6"
-            echo "versionCode: 34"
+            echo "Versão: 1.2.7"
+            echo "versionCode: 35"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -298,24 +173,25 @@ jobs:
             echo "Java: 17"
             echo "Gradle: $GRADLE_VERSION"
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
+            echo "Central de Jogos: removida"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           cd "$OUT"
-          sha256sum ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO-Android-6-ou-superior.apk > ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO-Android-6-ou-superior.apk.sha256
+          sha256sum ILIMITADO-1.2.7-Android-6-ou-superior.apk > ILIMITADO-1.2.7-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.6-ANGLE-DIAGNOSTICO-SEGURO-Android-6-ou-superior
+          name: ILIMITADO-1.2.7-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publicar relatórios se houver falha
+      - name: Publicar logs caso a compilação falhe
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.6
+          name: logs-build-ilimitado-1.2.7
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
