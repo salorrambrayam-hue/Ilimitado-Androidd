@@ -1,4 +1,4 @@
-name: Build ILIMITADO APK 1.2.3 - Central de Jogos Game Manager
+name: Build ILIMITADO APK 1.2.4 - Game Session Advisor
 
 on:
   workflow_dispatch:
@@ -7,19 +7,19 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-CODIGO-FONTE-ATUALIZADO.zip"
+      - "ILIMITADO-1.2.4-GAME-SESSION-ADVISOR.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-3-central-de-jogos-${{ github.ref }}
+  group: ilimitado-1-2-4-game-session-advisor-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.3 + Central de Jogos
+    name: Compilar ILIMITADO 1.2.4 + Game Session Advisor
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-CODIGO-FONTE-ATUALIZADO.zip"
+          ZIP_NAME="ILIMITADO-1.2.4-GAME-SESSION-ADVISOR.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
 
           if [[ ! -s "$ZIP_FILE" ]]; then
@@ -167,6 +167,7 @@ jobs:
             app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
             app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt \
             app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt \
+            app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt \
             app/src/main/res/drawable/ic_nav_games.xml \
             .github/workflows/build-apk-from-zip.yml \
             scripts/verify-source.sh; do
@@ -203,11 +204,19 @@ jobs:
           BUILD="app/build.gradle.kts"
           MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           ENGINE="app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt"
+          ADVISOR="app/src/main/java/com/ilimitado/optimizer/GameSessionAdvisor.kt"
+
+          test -s "$ADVISOR"
+          grep -Fq 'gameSessionAdvisorPanel(packageName, entry?.installed == true)' "$MAIN"
+          grep -Fq 'GameSessionAdvisor.formatRecommendations(report)' "$MAIN"
+          grep -Fq 'THERMAL_STATUS_CRITICAL' "$ADVISOR"
+          grep -Fq 'fun generalGuide()' "$ADVISOR"
+          ! grep -Eiq 'NukeTouchInjector|MacroPinTarget|thermal_limit_refresh_rate|scaling_governor|/sys/class/(kgsl|devfreq)' "$ADVISOR"
 
           grep -Fq 'id("com.android.application") version "8.9.1" apply false' build.gradle.kts
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 31' "$BUILD"
-          grep -Fq 'versionName = "1.2.3"' "$BUILD"
+          grep -Fq 'versionCode = 32' "$BUILD"
+          grep -Fq 'versionName = "1.2.4"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
@@ -227,7 +236,7 @@ jobs:
           ! grep -Eiq 'pm[[:space:]]+clear|cmd[[:space:]]+package[[:space:]]+clear|CACHE_ONLY|clearCache\(' app/src/main/java/com/ilimitado/optimizer/GamesCenterManager.kt app/src/main/java/com/ilimitado/optimizer/MainActivity.kt app/src/main/java/com/ilimitado/optimizer/IlimitadoAiEngine.kt
 
           bash scripts/verify-source.sh
-          echo "[OK] Versão 1.2.3 (31), Android mínimo API 23, AI Engine e Central de Jogos validados."
+          echo "[OK] Versão 1.2.4 (32), AI Engine, Central de Jogos e Game Session Advisor validados."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -258,16 +267,16 @@ jobs:
 
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='31' versionName='1.2.3'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='32' versionName='1.2.4'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
 
           OUT="$GITHUB_WORKSPACE/apk-release"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk"
           {
-            echo "Versão: 1.2.3"
-            echo "versionCode: 31"
+            echo "Versão: 1.2.4"
+            echo "versionCode: 32"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -277,13 +286,13 @@ jobs:
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           cd "$OUT"
-          sha256sum ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk > ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-Android-6-ou-superior.apk.sha256
+          sha256sum ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk > ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior.apk.sha256
           ls -lh
 
       - name: Publicar APK compilado
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.3-CENTRAL-DE-JOGOS-Android-6-ou-superior
+          name: ILIMITADO-1.2.4-GAME-SESSION-ADVISOR-Android-6-ou-superior
           path: apk-release/
           if-no-files-found: error
           retention-days: 14
@@ -292,7 +301,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.3
+          name: logs-build-ilimitado-1.2.4
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
