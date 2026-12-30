@@ -1,4 +1,4 @@
-name: Build ILIMITADO 1.2.7 - Nexora integrado
+name: Build ILIMITADO 1.2.8 - compatibilidade Xiaomi
 
 on:
   workflow_dispatch:
@@ -7,19 +7,18 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-1.2.7-NEXORA-INTEGRADO.zip"
-      - ".github/workflows/build-apk-from-zip.yml"
+      - "ILIMITADO-1.2.8-XIAOMI-AMPLIADO.zip"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-1-2-7-nexora-${{ github.ref }}
+  group: ilimitado-1-2-8-xiaomi-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Compilar ILIMITADO 1.2.7
+    name: Validar e compilar ILIMITADO 1.2.8
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -49,13 +48,14 @@ jobs:
             "build-tools;36.0.0"
           test -s "$ANDROID_HOME/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
       - name: Extrair e validar o código-fonte
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_NAME="ILIMITADO-1.2.7-NEXORA-INTEGRADO.zip"
+          ZIP_NAME="ILIMITADO-1.2.8-XIAOMI-AMPLIADO.zip"
           ZIP_FILE="$GITHUB_WORKSPACE/$ZIP_NAME"
           if [[ ! -s "$ZIP_FILE" ]]; then
             echo "::error::Não encontrei $ZIP_NAME na raiz do repositório."
@@ -88,6 +88,7 @@ jobs:
 
           test -s "$PROJECT_DIR/app/build.gradle.kts"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/XiaomiCompatibility.kt"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/SurfaceFlingerFrameParser.kt"
           test -s "$PROJECT_DIR/scripts/verify-source.sh"
@@ -110,20 +111,20 @@ jobs:
           gradle-version: ${{ steps.source.outputs.gradle_version }}
           cache-disabled: true
 
-      - name: Validar identidade e código-fonte
+      - name: Validar identidade, política de compatibilidade e código-fonte
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 35' "$BUILD"
-          grep -Fq 'versionName = "1.2.7"' "$BUILD"
+          grep -Fq 'versionCode = 36' "$BUILD"
+          grep -Fq 'versionName = "1.2.8"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
           bash scripts/verify-source.sh
-          echo "[OK] Identidade ILIMITADO 1.2.7 e integração Nexora verificadas."
+          echo "[OK] Identidade ILIMITADO 1.2.8 e compatibilidade ampliada verificadas."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -133,7 +134,7 @@ jobs:
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
             --no-configuration-cache --max-workers=2 :app:compileDebugKotlin
 
-      - name: Gerar APK Debug
+      - name: Gerar APK Debug para testes
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -141,7 +142,7 @@ jobs:
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
             --no-configuration-cache --max-workers=2 :app:assembleDebug
 
-      - name: Validar APK e preparar artefatos
+      - name: Preparar APK Debug de teste
         env:
           PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
           SOURCE_ZIP_SHA256: ${{ steps.source.outputs.zip_sha256 }}
@@ -152,18 +153,19 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='35' versionName='1.2.7'" "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-badging.txt"
-          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-badging.txt"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='36' versionName='1.2.8'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
 
-          OUT="$GITHUB_WORKSPACE/apk-release"
+          OUT="$GITHUB_WORKSPACE/apk-debug"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-1.2.7-NEXORA-INTEGRADO.apk"
+          cp "$APK" "$OUT/ILIMITADO-1.2.8-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
           {
             echo "Aplicativo: ILIMITADO"
-            echo "Versão: 1.2.7"
-            echo "versionCode: 35"
+            echo "Versão: 1.2.8"
+            echo "versionCode: 36"
+            echo "Tipo: Debug — somente testes; não distribuir comercialmente"
             echo "applicationId: com.ilimitado.optimizer"
             echo "minSdk: 23"
             echo "targetSdk: 36"
@@ -171,25 +173,98 @@ jobs:
             echo "Java: 17"
             echo "Gradle: $GRADLE_VERSION"
             echo "SHA-256 do ZIP-fonte: $SOURCE_ZIP_SHA256"
-            echo "Integração Nexora: diagnóstico de quadros via SurfaceFlinger"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
-          cd "$OUT"
-          sha256sum ILIMITADO-1.2.7-NEXORA-INTEGRADO.apk > ILIMITADO-1.2.7-NEXORA-INTEGRADO.apk.sha256
-          ls -lh
+          (cd "$OUT" && sha256sum ILIMITADO-1.2.8-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-1.2.8-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
 
-      - name: Publicar APK compilado
+      - name: Publicar APK Debug de teste
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.2.7-NEXORA-INTEGRADO
+          name: ILIMITADO-1.2.8-DEBUG-TESTE-NAO-DISTRIBUIR
+          path: apk-debug/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preparar chave privada Release (somente GitHub Secrets)
+        id: release_key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ILIMITADO_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ILIMITADO_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Segredos de assinatura Release ausentes. Somente APK Debug de teste será produzido; nenhum APK comercial assinado será publicado."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/ilimitado-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          echo "store_file=$KEYSTORE" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar APK Release assinado
+        if: steps.release_key.outputs.enabled == 'true'
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        env:
+          ILIMITADO_RELEASE_STORE_FILE: ${{ steps.release_key.outputs.store_file }}
+          ILIMITADO_RELEASE_STORE_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_STORE_PASSWORD }}
+          ILIMITADO_RELEASE_KEY_ALIAS: ${{ secrets.ILIMITADO_RELEASE_KEY_ALIAS }}
+          ILIMITADO_RELEASE_KEY_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gradle --no-daemon --stacktrace --warning-mode all --console=plain \
+            --no-configuration-cache --max-workers=2 :app:assembleRelease
+
+      - name: Validar APK Release e preparar artefato comercial
+        if: steps.release_key.outputs.enabled == 'true'
+        env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='36' versionName='1.2.8'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "sdkVersion:'23'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          "$APKSIGNER" verify --verbose "$APK"
+
+          OUT="$GITHUB_WORKSPACE/apk-release"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/ILIMITADO-1.2.8-RELEASE-ASSINADO.apk"
+          {
+            echo "Aplicativo: ILIMITADO"
+            echo "Versão: 1.2.8"
+            echo "versionCode: 36"
+            echo "Tipo: Release — assinatura verificada pelo apksigner"
+            echo "applicationId: com.ilimitado.optimizer"
+            echo "minSdk: 23"
+            echo "targetSdk: 36"
+            echo "compileSdk: 36"
+          } > "$OUT/ORIGEM-DO-BUILD.txt"
+          (cd "$OUT" && sha256sum ILIMITADO-1.2.8-RELEASE-ASSINADO.apk > ILIMITADO-1.2.8-RELEASE-ASSINADO.apk.sha256)
+
+      - name: Publicar APK Release assinado
+        if: steps.release_key.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-1.2.8-RELEASE-ASSINADO
           path: apk-release/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Publicar logs caso a compilação falhe
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-build-ilimitado-1.2.7
+          name: logs-build-ilimitado-1.2.8
           path: |
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
