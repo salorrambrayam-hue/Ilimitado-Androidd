@@ -88,6 +88,7 @@ jobs:
           fi
 
           test -s "$PROJECT_DIR/app/build.gradle.kts"
+          test -s "$PROJECT_DIR/app/debug.keystore"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/XiaomiCompatibility.kt"
           test -s "$PROJECT_DIR/app/src/main/java/com/ilimitado/optimizer/AdvancedDiagnostics.kt"
@@ -129,8 +130,9 @@ jobs:
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 23' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
+          keytool -list -keystore app/debug.keystore -storepass android -alias androiddebugkey >/dev/null
           bash scripts/verify-source.sh
-          echo "[OK] Identidade ILIMITADO 1.3.0 e compatibilidade ampliada verificadas."
+          echo "[OK] Identidade, compatibilidade e assinatura Debug de teste verificadas."
 
       - name: Compilar código Kotlin
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -138,7 +140,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
-            --no-configuration-cache --max-workers=2 :app:compileDebugKotlin
+            --no-configuration-cache --max-workers=2 :app:compileDebugKotlin 2>&1 | tee "$GITHUB_WORKSPACE/compileDebugKotlin.log"
 
       - name: Gerar APK Debug para testes
         working-directory: ${{ steps.source.outputs.project_dir }}
@@ -146,7 +148,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
-            --no-configuration-cache --max-workers=2 :app:assembleDebug
+            --no-configuration-cache --max-workers=2 :app:assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/assembleDebug.log"
 
       - name: Preparar APK Debug de teste
         env:
@@ -275,5 +277,7 @@ jobs:
             ${{ steps.source.outputs.project_dir }}/build/reports/problems/**
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
+            $GITHUB_WORKSPACE/compileDebugKotlin.log
+            $GITHUB_WORKSPACE/assembleDebug.log
           if-no-files-found: ignore
           retention-days: 7
