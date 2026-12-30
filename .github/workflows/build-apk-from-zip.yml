@@ -4,127 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       project_path:
-        description: 'Pasta do projeto Android (vazio = detectar automaticamente)'
+        description: 'Pasta do projeto Android dentro do repositório (deixe vazio para localizar automaticamente)'
         required: false
-        default: ''
         type: string
+        default: ''
   push:
   pull_request:
 
 permissions:
   contents: read
 
-concurrency:
-  group: gamespace-apk-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Detect and compile GameSpace
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Locate GameSpace project
-        id: locate
-        shell: bash
-        env:
-          REQUESTED_PROJECT_PATH: ${{ inputs.project_path }}
-        run: |
-          set -euo pipefail
-          echo "Raiz do repositório: $GITHUB_WORKSPACE"
-
-          is_android_project() {
-            local dir="$1"
-            [[ -f "$dir/settings.gradle" || -f "$dir/settings.gradle.kts" ]] || return 1
-            [[ -f "$dir/app/build.gradle" || -f "$dir/app/build.gradle.kts" ]] || return 1
-            [[ -f "$dir/app/src/main/AndroidManifest.xml" ]] || return 1
-            return 0
-          }
-
-          is_gamespace_project() {
-            local dir="$1"
-            is_android_project "$dir" || return 1
-            # Avoid accidentally compiling another Android project in the same repo (e.g. ILIMITADO).
-            grep -Eqi 'GameSpaceWireless|com\.shark\.gamespace|android:label="GameSpace"' \
-              "$dir/settings.gradle" "$dir/settings.gradle.kts" \
-              "$dir/build.gradle" "$dir/build.gradle.kts" \
-              "$dir/app/build.gradle" "$dir/app/build.gradle.kts" \
-              "$dir/app/src/main/AndroidManifest.xml" 2>/dev/null
-          }
-
-          PROJECT_DIR=""
-
-          # 1) Caminho informado manualmente em Run workflow.
-          if [[ -n "${REQUESTED_PROJECT_PATH:-}" ]]; then
-            candidate="$GITHUB_WORKSPACE/${REQUESTED_PROJECT_PATH#./}"
-            if is_android_project "$candidate"; then
-              PROJECT_DIR="$candidate"
-            else
-              echo "ERRO: o caminho informado não contém settings.gradle(.kts), app/build.gradle(.kts) e AndroidManifest.xml: $candidate"
-              exit 1
-            fi
-          fi
-
-          # 2) Projeto diretamente na raiz do repositório.
-          if [[ -z "$PROJECT_DIR" ]] && is_gamespace_project "$GITHUB_WORKSPACE"; then
-            PROJECT_DIR="$GITHUB_WORKSPACE"
-          fi
-
-          # 3) Projeto extraído em uma subpasta (por exemplo GameSpaceWireless/).
-          if [[ -z "$PROJECT_DIR" ]]; then
-            while IFS= read -r settings_file; do
-              candidate="$(dirname "$settings_file")"
-              if is_gamespace_project "$candidate"; then
-                PROJECT_DIR="$candidate"
-                break
-              fi
-            done < <(find "$GITHUB_WORKSPACE" -mindepth 2 -maxdepth 6 \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.git/*' -not -path '*/.gradle/*' -not -path '*/build/*' | sort)
-          fi
-
-          # 4) Se o repositório contém o ZIP do projeto, extrai e procura a raiz Android.
-          if [[ -z "$PROJECT_DIR" ]]; then
-            shopt -s nullglob
-            archives=("$GITHUB_WORKSPACE"/*.zip "$GITHUB_WORKSPACE"/*/*.zip)
-            archive_index=0
-            for archive in "${archives[@]}"; do
-              if unzip -Z1 "$archive" | grep -Eq '(^|/)settings\.gradle(\.kts)?$' \
-                && unzip -Z1 "$archive" | grep -Eq '(^|/)app/build\.gradle(\.kts)?$'; then
-                extract_dir="$RUNNER_TEMP/gamespace-archive-$archive_index"
-                mkdir -p "$extract_dir"
-                unzip -q "$archive" -d "$extract_dir"
-                while IFS= read -r settings_file; do
-                  candidate="$(dirname "$settings_file")"
-                  if is_gamespace_project "$candidate"; then
-                    PROJECT_DIR="$candidate"
-                    echo "Projeto GameSpace localizado dentro do arquivo: $archive"
-                    break
-                  fi
-                done < <(find "$extract_dir" -mindepth 1 -maxdepth 7 \
-                  \( -name settings.gradle -o -name settings.gradle.kts \) | sort)
-                [[ -n "$PROJECT_DIR" ]] && break
-              fi
-              archive_index=$((archive_index + 1))
-            done
-          fi
-
-          if [[ -z "$PROJECT_DIR" ]]; then
-            echo "ERRO: não encontrei um projeto Android GameSpace neste repositório."
-            echo "Procurei a estrutura Android e a identificação GameSpace (com.shark.gamespace / GameSpace) na raiz, em subpastas e em ZIPs. Isso evita compilar por engano outro app Android do repositório."
-            echo "Arquivos encontrados na raiz:"
-            ls -la "$GITHUB_WORKSPACE"
-            echo ""
-            echo "Como corrigir: extraia o ZIP GameSpaceWireless-Corrigido.zip e envie o conteúdo, ou informe a pasta do projeto em Actions > Run workflow > project_path."
-            exit 1
-          fi
-
-          echo "Projeto Android encontrado em: $PROJECT_DIR"
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -132,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.11.1
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -140,8 +35,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # Skip the action's legacy default package list (it can request the
-          # removed Android SDK 'tools' package). Install needed packages below.
+          # Evita que a action solicite o pacote legado "tools".
           packages: ''
 
       - name: Install Android SDK packages
@@ -151,37 +45,114 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Compile debug APK
+      - name: Locate Android project and export PROJECT_DIR
+        id: locate-project
+        shell: bash
+        env:
+          REQUESTED_PROJECT_PATH: ${{ github.event.inputs.project_path || '' }}
+        run: |
+          set -euo pipefail
+
+          is_android_project() {
+            local dir="$1"
+            [[ -d "$dir" ]] || return 1
+            [[ -f "$dir/settings.gradle" || -f "$dir/settings.gradle.kts" ]] || return 1
+            [[ -f "$dir/app/build.gradle" || -f "$dir/app/build.gradle.kts" ]] || return 1
+            return 0
+          }
+
+          find_project_in_dir() {
+            local base="$1"
+            local settings_file
+            while IFS= read -r -d '' settings_file; do
+              local candidate
+              candidate="$(dirname "$settings_file")"
+              if is_android_project "$candidate"; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+            done < <(find "$base" -maxdepth 6 -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              -not -path '*/.gradle/*' -not -path '*/build/*' -print0)
+            return 1
+          }
+
+          project_dir=''
+          requested="${REQUESTED_PROJECT_PATH:-}"
+
+          if [[ -n "$requested" ]]; then
+            if [[ "$requested" = /* ]]; then
+              requested_path="$requested"
+            else
+              requested_path="$GITHUB_WORKSPACE/$requested"
+            fi
+
+            if is_android_project "$requested_path"; then
+              project_dir="$requested_path"
+            elif [[ -f "$requested_path" && "$requested_path" == *.zip ]]; then
+              unzip -q "$requested_path" -d "$RUNNER_TEMP/gamespace-requested-zip"
+              project_dir="$(find_project_in_dir "$RUNNER_TEMP/gamespace-requested-zip" || true)"
+            else
+              echo "O caminho informado em project_path não contém settings.gradle(.kts) e app/build.gradle(.kts): $requested_path"
+              exit 1
+            fi
+          else
+            if is_android_project "$GITHUB_WORKSPACE"; then
+              project_dir="$GITHUB_WORKSPACE"
+            else
+              project_dir="$(find_project_in_dir "$GITHUB_WORKSPACE" || true)"
+            fi
+
+            # Se o repositório contém somente um ZIP do projeto, extrai e procura novamente.
+            if [[ -z "$project_dir" ]]; then
+              while IFS= read -r -d '' archive; do
+                extract_dir="$RUNNER_TEMP/gamespace-zip-$(basename "$archive" .zip)"
+                mkdir -p "$extract_dir"
+                if unzip -q "$archive" -d "$extract_dir"; then
+                  project_dir="$(find_project_in_dir "$extract_dir" || true)"
+                  if [[ -n "$project_dir" ]]; then
+                    break
+                  fi
+                fi
+              done < <(find "$GITHUB_WORKSPACE" -maxdepth 5 -type f -iname '*.zip' \
+                -not -path '*/.git/*' -print0)
+            fi
+          fi
+
+          if [[ -z "$project_dir" ]] || ! is_android_project "$project_dir"; then
+            echo 'Não foi possível localizar o projeto Android.'
+            echo 'Verifique se o repositório contém settings.gradle(.kts) e app/build.gradle(.kts),' \
+                 'ou informe a pasta correta no campo project_path ao executar o workflow.'
+            exit 1
+          fi
+
+          project_dir="$(cd "$project_dir" && pwd)"
+          echo "Projeto Android encontrado em: $project_dir"
+
+          # GITHUB_ENV disponibiliza a variável nos passos seguintes do job.
+          echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
+          echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
+          : "${PROJECT_DIR:?PROJECT_DIR não foi definido pela etapa Locate Android project}"
+          cd "$PROJECT_DIR"
           echo "Compilando projeto em: $PROJECT_DIR"
           gradle --no-daemon --stacktrace --warning-mode all \
             -p "$PROJECT_DIR" clean :app:assembleDebug
 
-      - name: Verify APK output
-        id: apk
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-          if [[ ! -s "$APK" ]]; then
-            echo "ERRO: a compilação terminou sem produzir o APK esperado: $APK"
-            find "$PROJECT_DIR/app/build/outputs" -maxdepth 7 -type f -print 2>/dev/null || true
-            exit 1
-          fi
-          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
-
-      - name: Upload APK artifact
+      - name: Upload debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: GameSpace-debug-APK
-          path: ${{ steps.apk.outputs.apk_path }}
+          path: ${{ steps.locate-project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build diagnostics if compilation fails
+      - name: Upload build diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
