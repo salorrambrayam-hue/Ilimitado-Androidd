@@ -1,10 +1,10 @@
-name: Build GameSpace APK
+name: Build ILIMITADO 1.3.1 - Game Space (APK Debug)
 
 on:
   workflow_dispatch:
     inputs:
       project_path:
-        description: 'Pasta do projeto Android dentro do repositório (deixe vazio para localizar automaticamente)'
+        description: 'Pasta do projeto Android dentro do repositório (vazio = localizar automaticamente)'
         required: false
         type: string
         default: ''
@@ -17,6 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,15 +36,19 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # Evita que a action solicite o pacote legado "tools".
+          # Não solicitar o pacote legado removido 'tools'.
           packages: ''
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK 36
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
 
       - name: Locate Android project and export PROJECT_DIR
         id: locate-project
@@ -52,102 +57,83 @@ jobs:
           REQUESTED_PROJECT_PATH: ${{ github.event.inputs.project_path || '' }}
         run: |
           set -euo pipefail
-
           is_android_project() {
             local dir="$1"
             [[ -d "$dir" ]] || return 1
             [[ -f "$dir/settings.gradle" || -f "$dir/settings.gradle.kts" ]] || return 1
             [[ -f "$dir/app/build.gradle" || -f "$dir/app/build.gradle.kts" ]] || return 1
-            return 0
           }
-
           find_project_in_dir() {
-            local base="$1"
-            local settings_file
+            local base="$1" settings_file candidate
             while IFS= read -r -d '' settings_file; do
-              local candidate
               candidate="$(dirname "$settings_file")"
-              if is_android_project "$candidate"; then
-                printf '%s\n' "$candidate"
-                return 0
-              fi
-            done < <(find "$base" -maxdepth 6 -type f \
+              if is_android_project "$candidate"; then printf '%s\n' "$candidate"; return 0; fi
+            done < <(find "$base" -maxdepth 7 -type f \
               \( -name settings.gradle -o -name settings.gradle.kts \) \
               -not -path '*/.gradle/*' -not -path '*/build/*' -print0)
             return 1
           }
-
           project_dir=''
           requested="${REQUESTED_PROJECT_PATH:-}"
-
           if [[ -n "$requested" ]]; then
-            if [[ "$requested" = /* ]]; then
-              requested_path="$requested"
-            else
-              requested_path="$GITHUB_WORKSPACE/$requested"
-            fi
-
+            [[ "$requested" = /* ]] && requested_path="$requested" || requested_path="$GITHUB_WORKSPACE/$requested"
             if is_android_project "$requested_path"; then
               project_dir="$requested_path"
             elif [[ -f "$requested_path" && "$requested_path" == *.zip ]]; then
-              unzip -q "$requested_path" -d "$RUNNER_TEMP/gamespace-requested-zip"
-              project_dir="$(find_project_in_dir "$RUNNER_TEMP/gamespace-requested-zip" || true)"
+              extract_dir="$RUNNER_TEMP/gamespace-requested-zip"
+              rm -rf "$extract_dir"; mkdir -p "$extract_dir"
+              unzip -q "$requested_path" -d "$extract_dir"
+              project_dir="$(find_project_in_dir "$extract_dir" || true)"
             else
-              echo "O caminho informado em project_path não contém settings.gradle(.kts) e app/build.gradle(.kts): $requested_path"
+              echo "::error::project_path não aponta para um projeto Android ou ZIP válido: $requested_path"
               exit 1
             fi
           else
-            if is_android_project "$GITHUB_WORKSPACE"; then
-              project_dir="$GITHUB_WORKSPACE"
-            else
-              project_dir="$(find_project_in_dir "$GITHUB_WORKSPACE" || true)"
-            fi
-
-            # Se o repositório contém somente um ZIP do projeto, extrai e procura novamente.
+            if is_android_project "$GITHUB_WORKSPACE"; then project_dir="$GITHUB_WORKSPACE"; fi
+            if [[ -z "$project_dir" ]]; then project_dir="$(find_project_in_dir "$GITHUB_WORKSPACE" || true)"; fi
             if [[ -z "$project_dir" ]]; then
               while IFS= read -r -d '' archive; do
-                extract_dir="$RUNNER_TEMP/gamespace-zip-$(basename "$archive" .zip)"
-                mkdir -p "$extract_dir"
+                extract_dir="$RUNNER_TEMP/gamespace-$(basename "$archive" .zip)"
+                rm -rf "$extract_dir"; mkdir -p "$extract_dir"
                 if unzip -q "$archive" -d "$extract_dir"; then
                   project_dir="$(find_project_in_dir "$extract_dir" || true)"
-                  if [[ -n "$project_dir" ]]; then
-                    break
-                  fi
+                  [[ -n "$project_dir" ]] && break
                 fi
-              done < <(find "$GITHUB_WORKSPACE" -maxdepth 5 -type f -iname '*.zip' \
-                -not -path '*/.git/*' -print0)
+              done < <(find "$GITHUB_WORKSPACE" -maxdepth 6 -type f -iname '*.zip' -not -path '*/.git/*' -print0)
             fi
           fi
-
           if [[ -z "$project_dir" ]] || ! is_android_project "$project_dir"; then
-            echo 'Não foi possível localizar o projeto Android.'
-            echo 'Verifique se o repositório contém settings.gradle(.kts) e app/build.gradle(.kts),' \
-                 'ou informe a pasta correta no campo project_path ao executar o workflow.'
+            echo '::error::Projeto Android não encontrado; informe a pasta em project_path.'
             exit 1
           fi
-
           project_dir="$(cd "$project_dir" && pwd)"
-          echo "Projeto Android encontrado em: $project_dir"
-
-          # GITHUB_ENV disponibiliza a variável nos passos seguintes do job.
           echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
           echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
+          echo "Projeto localizado: $project_dir"
+
+      - name: Validate source and landscape HUD
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${PROJECT_DIR:?PROJECT_DIR não foi definido pela etapa Locate Android project}"
+          cd "$PROJECT_DIR"
+          grep -Fq 'versionCode = 39' app/build.gradle.kts
+          grep -Fq 'versionName = "1.3.1"' app/build.gradle.kts
+          grep -Fq 'android:screenOrientation="sensorLandscape"' app/src/main/AndroidManifest.xml
+          bash scripts/verify-source.sh
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           : "${PROJECT_DIR:?PROJECT_DIR não foi definido pela etapa Locate Android project}"
-          cd "$PROJECT_DIR"
-          echo "Compilando projeto em: $PROJECT_DIR"
-          gradle --no-daemon --stacktrace --warning-mode all \
-            -p "$PROJECT_DIR" clean :app:assembleDebug
+          gradle --no-daemon --stacktrace --warning-mode all --console=plain \
+            --no-configuration-cache --max-workers=2 -p "$PROJECT_DIR" clean :app:assembleDebug
 
       - name: Upload debug APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: GameSpace-debug-APK
+          name: ILIMITADO-1.3.1-GAME-SPACE-DEBUG-TESTE-NAO-DISTRIBUIR
           path: ${{ steps.locate-project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -156,7 +142,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: GameSpace-build-diagnostics
+          name: GameSpace-1.3.1-build-diagnostics
           path: |
             **/build/reports/**
             **/build/outputs/logs/**
