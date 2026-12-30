@@ -139,6 +139,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Skip the action's legacy default package list (it can request the
+          # removed Android SDK 'tools' package). Install needed packages below.
+          packages: ''
 
       - name: Install Android SDK packages
         shell: bash
