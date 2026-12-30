@@ -7,8 +7,8 @@ on:
     paths:
       - 'app/**'
       - '*.gradle'
-      - 'settings.gradle'
       - 'gradle.properties'
+      - 'settings.gradle'
       - '.github/workflows/build-apk.yml'
   pull_request:
     branches: [ main, master ]
@@ -16,16 +16,13 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
   build:
-    name: Compile debug APK
+    name: Build debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -35,7 +32,7 @@ jobs:
           java-version: '17'
 
       - name: Set up Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.11.1'
 
@@ -47,10 +44,10 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Build APK
+      - name: Compile APK
         run: gradle --no-daemon --stacktrace clean assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: GameSpace-debug-APK
