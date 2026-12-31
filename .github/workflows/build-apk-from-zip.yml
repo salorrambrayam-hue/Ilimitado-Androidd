@@ -64,6 +64,23 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
           test -x "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
 
+      # AGP 8.11.1 requires Gradle 8.13. The runner may contain a newer system Gradle,
+      # so install and pin the exact compatible distribution before invoking `gradle`.
+      - name: Install and pin Gradle 8.13
+        id: setup_gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.13"
+          cache-disabled: true
+
+      - name: Verify the active Gradle version
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gradle --version | tee "$GITHUB_WORKSPACE/gradle-version.log"
+          grep -Fq 'Gradle 8.13' "$GITHUB_WORKSPACE/gradle-version.log"
+          echo "[OK] Gradle 8.13 está ativo; o Gradle global do runner não será utilizado."
+
       - name: Extract and validate source ZIP
         id: source
         shell: bash
@@ -202,6 +219,7 @@ jobs:
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
             dependency-resolution.log
             build-debug.log
+            gradle-version.log
           if-no-files-found: ignore
           retention-days: 7
 
