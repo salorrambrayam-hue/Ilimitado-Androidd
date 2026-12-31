@@ -1,4 +1,4 @@
-name: Build ILIMITADO 3.0.0 - Game Space ADB
+name: ILIMITADO 3.0.0 - Validate and Build Debug APK
 
 on:
   workflow_dispatch:
@@ -19,15 +19,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ilimitado-3-game-space-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   JAVA_VERSION: "17"
   ANDROID_API: "36"
   ANDROID_BUILD_TOOLS: "36.0.0"
   GRADLE_VERSION: "8.13"
-
-concurrency:
-  group: ilimitado-3-game-space-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build-debug:
@@ -44,6 +44,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: none
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -52,7 +53,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          set -o pipefail
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-${ANDROID_API}" \
@@ -68,7 +71,7 @@ jobs:
           set -Eeuo pipefail
           ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.0.0-GAME-SPACE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Arquivo ILIMITADO-3.0.0-GAME-SPACE.zip não encontrado na raiz do repositório."
+            echo "::error::ILIMITADO-3.0.0-GAME-SPACE.zip não encontrado na raiz do repositório."
             exit 1
           fi
 
@@ -94,7 +97,7 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "source_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-      - name: Repair dependency repository and Kotlin Activity context
+      - name: Repair known dependency, Kotlin and META-INF build issues
         id: repair
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
@@ -104,11 +107,17 @@ jobs:
           from pathlib import Path
           import re
 
-          # 1) Kadb 2.2.0 resolves com.github.Flyfish233:spake2-java through JitPack.
+          # A) Kadb resolves SPAKE2-Java from JitPack. Add only that dependency group.
           settings = Path("settings.gradle.kts")
           settings_text = settings.read_text(encoding="utf-8")
-          jitpack = 'maven {\n            url = uri("https://jitpack.io")\n            content { includeGroup("com.github.Flyfish233") }\n        }'
-
+          jitpack_block = '''
+                  maven {
+                      url = uri("https://jitpack.io")
+                      content {
+                          includeGroup("com.github.Flyfish233")
+                      }
+                  }
+          '''
           if "https://jitpack.io" not in settings_text:
               match = re.search(
                   r"dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{",
@@ -116,63 +125,56 @@ jobs:
               )
               if match is None:
                   raise SystemExit(
-                      "settings.gradle.kts não contém dependencyResolutionManagement.repositories; "
-                      "não é seguro inserir JitPack em outro bloco."
+                      "Não foi possível localizar dependencyResolutionManagement.repositories "
+                      "em settings.gradle.kts."
                   )
-              insert_at = match.end()
-              settings_text = settings_text[:insert_at] + "\n        " + jitpack + settings_text[insert_at:]
+              settings_text = settings_text[:match.end()] + jitpack_block + settings_text[match.end():]
               settings.write_text(settings_text, encoding="utf-8")
+          if "https://jitpack.io" not in settings.read_text(encoding="utf-8"):
+              raise SystemExit("JitPack não foi configurado corretamente.")
+          print("[OK] JitPack configurado para com.github.Flyfish233.")
 
-          settings_text = settings.read_text(encoding="utf-8")
-          if "https://jitpack.io" not in settings_text:
-              raise SystemExit("Falha ao configurar JitPack no gerenciamento central de dependências.")
-          print("[OK] JitPack configurado para o grupo com.github.Flyfish233.")
-
-          # 2) MainActivity contains a UI helper call receiving the LinearLayout
-          #    apply-receiver ('this') where the helper requires an Android Context.
-          #    Use the enclosing Activity explicitly; UI behaviour/layout is unchanged.
-          main_activity = Path(
-              "app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
-          )
+          # B) Correct implicit LinearLayout receivers in Ui helper calls in MainActivity.
+          main_activity = Path("app/src/main/java/com/ilimitado/optimizer/MainActivity.kt")
           kotlin_text = main_activity.read_text(encoding="utf-8")
-          pattern = re.compile(r"(\bUi\.[A-Za-z_][A-Za-z0-9_]*\s*\(\s*)this(?!@)\b")
-          patched_text, replacements = pattern.subn(r"\1this@MainActivity", kotlin_text)
-
-          # Fallback anchored to the exact compiler diagnostic from Run #329
-          # (MainActivity.kt:249:63). Only replace the token if it is near that column.
-          lines_before_fallback = patched_text.splitlines()
-          if len(lines_before_fallback) >= 249:
-              diagnostic_line = lines_before_fallback[248]
-              tokens = list(re.finditer(r"(?<![\w@])this(?!@)\b", diagnostic_line))
-              if tokens:
-                  nearest = min(tokens, key=lambda item: abs((item.start() + 1) - 63))
-                  if abs((nearest.start() + 1) - 63) <= 12:
-                      start, end = nearest.span()
-                      lines_before_fallback[248] = (
-                          diagnostic_line[:start] + "this@MainActivity" + diagnostic_line[end:]
-                      )
-                      patched_text = "\n".join(lines_before_fallback) + "\n"
-                      replacements += 1
-                      print("[FIX] Receiver da coluna indicada pelo compilador foi qualificado como this@MainActivity.")
-
+          ui_this = re.compile(r"(\bUi\.[A-Za-z_][A-Za-z0-9_]*\s*\(\s*)this(?!@)\b")
+          patched_text, replacements = ui_this.subn(r"\1this@MainActivity", kotlin_text)
           if replacements:
               main_activity.write_text(patched_text, encoding="utf-8")
-              print(f"[FIX] {replacements} receiver(s) de Context qualificados para a Activity.")
+              print(f"[FIX] {replacements} chamada(s) Ui.* agora usam this@MainActivity.")
           else:
-              print("[OK] Nenhum receiver implícito conhecido precisou de correção.")
+              print("[OK] Nenhuma chamada Ui.*(this) pendente em MainActivity.")
 
-          # Guard against silently shipping the exact receiver pattern that failed Run #329.
-          remaining = pattern.findall(main_activity.read_text(encoding="utf-8"))
-          if remaining:
-              raise SystemExit(
-                  "Ainda existem chamadas Ui.*(this) que podem resolver para um LinearLayout."
+          # C) Exclude duplicate multi-release OSGi metadata that Android does not use.
+          # Run #330 showed the same path contributed by BouncyCastle and JSpecify JARs.
+          build_file = Path("app/build.gradle.kts")
+          build_text = build_file.read_text(encoding="utf-8")
+          exclude_line = 'excludes += "META-INF/versions/**"'
+          if exclude_line not in build_text:
+              android_open = re.search(r"(?m)^(\s*)android\s*\{", build_text)
+              if android_open is None:
+                  raise SystemExit("Não foi possível localizar o bloco android { em app/build.gradle.kts.")
+              indent = android_open.group(1) + "    "
+              packaging_block = (
+                  "\n"
+                  + indent + "packaging {\n"
+                  + indent + "    resources {\n"
+                  + indent + "        " + exclude_line + "\n"
+                  + indent + "    }\n"
+                  + indent + "}\n"
               )
+              insert_at = android_open.end()
+              build_text = build_text[:insert_at] + packaging_block + build_text[insert_at:]
+              build_file.write_text(build_text, encoding="utf-8")
+              print("[FIX] Recursos multi-release META-INF/versions/** excluídos do APK Android.")
+          else:
+              print("[OK] Exclusão META-INF/versions/** já presente.")
 
-          lines = main_activity.read_text(encoding="utf-8").splitlines()
-          if len(lines) >= 249:
-              print("[DIAGNÓSTICO] MainActivity.kt linhas 246–252 após a correção:")
-              for number in range(246, min(252, len(lines)) + 1):
-                  print(f"{number}: {lines[number - 1]}")
+          # Fail early if the expected repair markers are missing.
+          if "https://jitpack.io" not in settings.read_text(encoding="utf-8"):
+              raise SystemExit("Validação JitPack falhou.")
+          if exclude_line not in build_file.read_text(encoding="utf-8"):
+              raise SystemExit("Validação da exclusão META-INF falhou.")
           PY
 
       - name: Set up Gradle
@@ -195,6 +197,7 @@ jobs:
           grep -Fq 'targetSdk = 36' "$BUILD"
           grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
           grep -Fq 'https://jitpack.io' settings.gradle.kts
+          grep -Fq 'META-INF/versions/**' "$BUILD"
 
           if grep -RqE 'QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|Shizuku|Magisk|Xposed|Brevent' app/src/main; then
             echo "::error::Encontrada uma permissão ou integração fora do escopo Game Space."
@@ -202,7 +205,7 @@ jobs:
           fi
 
           bash scripts/verify-source.sh
-          echo "[OK] Identidade, permissões e estrutura do Game Space verificadas."
+          echo "[OK] Identidade, permissões, dependências e correções verificadas."
 
       - name: Resolve Android dependencies
         id: dependencies
@@ -221,12 +224,16 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          set +e
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
-            --no-configuration-cache --max-workers=2 \
+            --continue --no-configuration-cache --max-workers=2 \
             :app:lintDebug \
             :app:testDebugUnitTest \
             :app:assembleDebug \
             2>&1 | tee "$GITHUB_WORKSPACE/build-debug.log"
+          build_status=${PIPESTATUS[0]}
+          set -e
+          exit "$build_status"
 
       - name: Verify Debug APK package and signature
         id: verify_apk
@@ -258,7 +265,7 @@ jobs:
             echo "Pacote: com.ilimitado.optimizer.debug"
             echo "Tipo: Debug para testes; não distribuir comercialmente"
             echo "compileSdk: 36 | minSdk: 30 | targetSdk: 36"
-            echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
+            echo "Java: 17 | Gradle: 8.13"
             echo "ZIP-fonte SHA-256: $SOURCE_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
           (cd "$OUT" && sha256sum ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
@@ -289,4 +296,4 @@ jobs:
         if: always()
         shell: bash
         run: |
-          echo "::notice::Este workflow gera somente APK Debug para testes. Antes de distribuir comercialmente, revise a licença GPL-3.0 da dependência spake2-java transitiva do Kadb e cumpra as obrigações aplicáveis ou substitua a dependência por uma alternativa compatível."
+          echo "::notice::Este workflow gera somente APK Debug para testes. A dependência SPAKE2-Java transitiva do Kadb requer revisão das obrigações GPL-3.0 antes de qualquer distribuição comercial."
