@@ -1,4 +1,4 @@
-name: ILIMITADO 3.1.0 - Game Space and Wireless ADB
+name: ILIMITADO 3.1.1 - Game Space and Wireless ADB
 
 on:
   workflow_dispatch:
@@ -7,20 +7,20 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-3.1.0-GAME-SPACE.zip"
+      - "ILIMITADO-3.1.1-GAME-SPACE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
   pull_request:
     branches:
       - main
     paths:
-      - "ILIMITADO-3.1.0-GAME-SPACE.zip"
+      - "ILIMITADO-3.1.1-GAME-SPACE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-3-1-0-game-space-${{ github.ref }}
+  group: ilimitado-3-1-1-game-space-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +31,7 @@ env:
 
 jobs:
   build-debug:
-    name: Validate and build ILIMITADO 3.1.0 Debug APK
+    name: Validate and build ILIMITADO 3.1.1 Debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -86,13 +86,13 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.1.0-GAME-SPACE.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.1.1-GAME-SPACE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::ILIMITADO-3.1.0-GAME-SPACE.zip não encontrado na raiz do repositório."
+            echo "::error::Arquivo-fonte ILIMITADO-3.1.1-GAME-SPACE.zip ausente na raiz. Envie o ZIP 3.1.1 com esse nome exato; não use o ZIP 3.1.0."
             exit 1
           fi
           unzip -tq "$ZIP_FILE"
-          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.1.0"
+          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.1.1"
           rm -rf "$PROJECT_DIR"
           mkdir -p "$PROJECT_DIR"
           unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
@@ -104,6 +104,7 @@ jobs:
             app/src/main/AndroidManifest.xml \
             app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
             app/src/main/java/com/ilimitado/optimizer/core/adb/AdbRepository.kt \
+            app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt \
             app/src/main/java/com/ilimitado/optimizer/overlay/GameOverlayService.kt \
             scripts/verify-source.sh; do
             if [[ ! -s "$PROJECT_DIR/$required" ]]; then
@@ -122,13 +123,13 @@ jobs:
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 41' "$BUILD"
-          grep -Fq 'versionName = "3.1.0"' "$BUILD"
+          grep -Fq 'versionCode = 42' "$BUILD"
+          grep -Fq 'versionName = "3.1.1"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 30' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
           grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
-          grep -Fq 'com.flyfishxu:kadb-mdns:2.2.0' "$BUILD"
+          ! grep -Fq 'com.flyfishxu:kadb-mdns' "$BUILD"
           grep -Fq 'https://jitpack.io' settings.gradle.kts
           grep -Fq 'META-INF/versions/**' "$BUILD"
 
@@ -180,31 +181,31 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
           test -s "$APK"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='41' versionName='3.1.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='42' versionName='3.1.1-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           "$APKSIGNER" verify --verbose "$APK"
 
           OUT="$GITHUB_WORKSPACE/apk-debug"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
+          cp "$APK" "$OUT/ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
           {
             echo "Aplicativo: ILIMITADO"
-            echo "Versão: 3.1.0"
-            echo "versionCode: 41"
+            echo "Versão: 3.1.1"
+            echo "versionCode: 42"
             echo "Pacote: com.ilimitado.optimizer.debug"
             echo "Tipo: Debug para testes; não distribuir comercialmente"
             echo "compileSdk: 36 | minSdk: 30 | targetSdk: 36"
             echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
             echo "ZIP-fonte SHA-256: $SOURCE_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
-          (cd "$OUT" && sha256sum ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
+          (cd "$OUT" && sha256sum ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
 
       - name: Upload Debug APK for device testing
         if: steps.verify_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR
+          name: ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR
           path: apk-debug/
           if-no-files-found: error
           retention-days: 7
@@ -213,7 +214,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.1.0-BUILD-DIAGNOSTICS
+          name: ILIMITADO-3.1.1-BUILD-DIAGNOSTICS
           path: |
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
