@@ -1,150 +1,228 @@
-name: Build ILIMITADO 1.3.1 - Game Space (APK Debug)
+name: Build ILIMITADO 3.0.0 - Game Space Wireless ADB
 
 on:
   workflow_dispatch:
-    inputs:
-      project_path:
-        description: 'Pasta do projeto Android dentro do repositório (vazio = localizar automaticamente)'
-        required: false
-        type: string
-        default: ''
   push:
-  pull_request:
+    branches:
+      - main
+      - master
+    paths:
+      - "ILIMITADO-3.0.0-GAME-SPACE.zip"
+      - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ilimitado-3-0-0-game-space-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Validar e compilar ILIMITADO 3.0.0
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
     steps:
-      - name: Checkout repository
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+      - name: Configurar Android SDK 36
+        uses: android-actions/setup-android@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # Não solicitar o pacote legado removido 'tools'.
-          packages: ''
-
-      - name: Install Android SDK 36
+      - name: Instalar componentes do Android SDK
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          set -o pipefail
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
           test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
-      - name: Locate Android project and export PROJECT_DIR
-        id: locate-project
+      - name: Extrair e validar o ZIP-fonte
+        id: source
         shell: bash
-        env:
-          REQUESTED_PROJECT_PATH: ${{ github.event.inputs.project_path || '' }}
         run: |
-          set -euo pipefail
-          is_android_project() {
-            local dir="$1"
-            [[ -d "$dir" ]] || return 1
-            [[ -f "$dir/settings.gradle" || -f "$dir/settings.gradle.kts" ]] || return 1
-            [[ -f "$dir/app/build.gradle" || -f "$dir/app/build.gradle.kts" ]] || return 1
-          }
-          find_project_in_dir() {
-            local base="$1" settings_file candidate
-            while IFS= read -r -d '' settings_file; do
-              candidate="$(dirname "$settings_file")"
-              if is_android_project "$candidate"; then printf '%s\n' "$candidate"; return 0; fi
-            done < <(find "$base" -maxdepth 7 -type f \
-              \( -name settings.gradle -o -name settings.gradle.kts \) \
-              -not -path '*/.gradle/*' -not -path '*/build/*' -print0)
-            return 1
-          }
-          project_dir=''
-          requested="${REQUESTED_PROJECT_PATH:-}"
-          if [[ -n "$requested" ]]; then
-            [[ "$requested" = /* ]] && requested_path="$requested" || requested_path="$GITHUB_WORKSPACE/$requested"
-            if is_android_project "$requested_path"; then
-              project_dir="$requested_path"
-            elif [[ -f "$requested_path" && "$requested_path" == *.zip ]]; then
-              extract_dir="$RUNNER_TEMP/gamespace-requested-zip"
-              rm -rf "$extract_dir"; mkdir -p "$extract_dir"
-              unzip -q "$requested_path" -d "$extract_dir"
-              project_dir="$(find_project_in_dir "$extract_dir" || true)"
-            else
-              echo "::error::project_path não aponta para um projeto Android ou ZIP válido: $requested_path"
-              exit 1
-            fi
-          else
-            if is_android_project "$GITHUB_WORKSPACE"; then project_dir="$GITHUB_WORKSPACE"; fi
-            if [[ -z "$project_dir" ]]; then project_dir="$(find_project_in_dir "$GITHUB_WORKSPACE" || true)"; fi
-            if [[ -z "$project_dir" ]]; then
-              while IFS= read -r -d '' archive; do
-                extract_dir="$RUNNER_TEMP/gamespace-$(basename "$archive" .zip)"
-                rm -rf "$extract_dir"; mkdir -p "$extract_dir"
-                if unzip -q "$archive" -d "$extract_dir"; then
-                  project_dir="$(find_project_in_dir "$extract_dir" || true)"
-                  [[ -n "$project_dir" ]] && break
-                fi
-              done < <(find "$GITHUB_WORKSPACE" -maxdepth 6 -type f -iname '*.zip' -not -path '*/.git/*' -print0)
-            fi
-          fi
-          if [[ -z "$project_dir" ]] || ! is_android_project "$project_dir"; then
-            echo '::error::Projeto Android não encontrado; informe a pasta em project_path.'
+          set -Eeuo pipefail
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.0.0-GAME-SPACE.zip"
+          if [[ ! -s "$ZIP_FILE" ]]; then
+            echo "::error::ILIMITADO-3.0.0-GAME-SPACE.zip não encontrado na raiz do repositório."
             exit 1
           fi
-          project_dir="$(cd "$project_dir" && pwd)"
-          echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
-          echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
-          echo "Projeto localizado: $project_dir"
+          unzip -tq "$ZIP_FILE"
+          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.0.0"
+          rm -rf "$PROJECT_DIR"
+          mkdir -p "$PROJECT_DIR"
+          unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
+          test -s "$PROJECT_DIR/settings.gradle.kts"
+          test -s "$PROJECT_DIR/build.gradle.kts"
+          test -s "$PROJECT_DIR/app/build.gradle.kts"
+          test -s "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          test -s "$PROJECT_DIR/scripts/verify-source.sh"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "source_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-      - name: Validate source and landscape HUD
+      - name: Configurar Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+          cache-disabled: true
+
+      - name: Validar identidade, dependências e segurança
+        working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
-          set -euo pipefail
-          : "${PROJECT_DIR:?PROJECT_DIR não foi definido pela etapa Locate Android project}"
-          cd "$PROJECT_DIR"
-          grep -Fq 'versionCode = 39' app/build.gradle.kts
-          grep -Fq 'versionName = "1.3.1"' app/build.gradle.kts
-          grep -Fq 'android:screenOrientation="sensorLandscape"' app/src/main/AndroidManifest.xml
+          set -Eeuo pipefail
+          BUILD="app/build.gradle.kts"
+          grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
+          grep -Fq 'versionCode = 40' "$BUILD"
+          grep -Fq 'versionName = "3.0.0"' "$BUILD"
+          grep -Fq 'compileSdk = 36' "$BUILD"
+          grep -Fq 'minSdk = 30' "$BUILD"
+          grep -Fq 'targetSdk = 36' "$BUILD"
+          grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
+          if grep -Rq 'QUERY_ALL_PACKAGES\|SYSTEM_ALERT_WINDOW\|Shizuku\|Magisk\|Brevent' app/src/main; then
+            echo "::error::Foi encontrada uma permissão ou integração excluída do novo Game Space."
+            exit 1
+          fi
           bash scripts/verify-source.sh
+          echo "[OK] Identidade, arquitetura Game Space e controles ADB verificados."
 
-      - name: Build debug APK
+      - name: Executar lint, testes unitários e compilação Debug
+        working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
-          set -euo pipefail
-          : "${PROJECT_DIR:?PROJECT_DIR não foi definido pela etapa Locate Android project}"
+          set -Eeuo pipefail
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
-            --no-configuration-cache --max-workers=2 -p "$PROJECT_DIR" clean :app:assembleDebug
+            --no-configuration-cache --max-workers=2 \
+            :app:lintDebug :app:testDebugUnitTest :app:assembleDebug \
+            2>&1 | tee "$GITHUB_WORKSPACE/build-debug.log"
 
-      - name: Upload debug APK
+      - name: Validar APK Debug
+        env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+          SOURCE_SHA256: ${{ steps.source.outputs.source_sha256 }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='40' versionName='3.0.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          "$APKSIGNER" verify --verbose "$APK"
+          OUT="$GITHUB_WORKSPACE/apk-debug"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
+          {
+            echo "Aplicativo: ILIMITADO"
+            echo "Versão: 3.0.0"
+            echo "versionCode: 40"
+            echo "Pacote Debug: com.ilimitado.optimizer.debug"
+            echo "Tipo: Debug - somente testes; não distribuir comercialmente"
+            echo "minSdk: 30 | targetSdk: 36 | compileSdk: 36"
+            echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
+            echo "ZIP-fonte SHA-256: $SOURCE_SHA256"
+          } > "$OUT/ORIGEM-DO-BUILD.txt"
+          (cd "$OUT" && sha256sum ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
+
+      - name: Publicar APK Debug de teste
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-1.3.1-GAME-SPACE-DEBUG-TESTE-NAO-DISTRIBUIR
-          path: ${{ steps.locate-project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          name: ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR
+          path: apk-debug/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
-      - name: Upload build diagnostics
+      - name: Preparar chave Release usando GitHub Secrets
+        id: release_key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ILIMITADO_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ILIMITADO_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets de assinatura ausentes. Nenhum APK Release comercial será produzido."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/ilimitado-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          echo "store_file=$KEYSTORE" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar Release assinado
+        if: steps.release_key.outputs.enabled == 'true'
+        working-directory: ${{ steps.source.outputs.project_dir }}
+        env:
+          ILIMITADO_RELEASE_STORE_FILE: ${{ steps.release_key.outputs.store_file }}
+          ILIMITADO_RELEASE_STORE_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_STORE_PASSWORD }}
+          ILIMITADO_RELEASE_KEY_ALIAS: ${{ secrets.ILIMITADO_RELEASE_KEY_ALIAS }}
+          ILIMITADO_RELEASE_KEY_PASSWORD: ${{ secrets.ILIMITADO_RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gradle --no-daemon --stacktrace --warning-mode all --console=plain \
+            --no-configuration-cache --max-workers=2 :app:assembleRelease
+
+      - name: Validar e preparar APK Release
+        if: steps.release_key.outputs.enabled == 'true'
+        env:
+          PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer' versionCode='40' versionName='3.0.0'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-release-badging.txt"
+          "$APKSIGNER" verify --verbose "$APK"
+          OUT="$GITHUB_WORKSPACE/apk-release"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/ILIMITADO-3.0.0-RELEASE-ASSINADO.apk"
+          echo "ILIMITADO 3.0.0 | versionCode 40 | pacote com.ilimitado.optimizer | Release assinado e verificado" > "$OUT/ORIGEM-DO-BUILD.txt"
+          (cd "$OUT" && sha256sum ILIMITADO-3.0.0-RELEASE-ASSINADO.apk > ILIMITADO-3.0.0-RELEASE-ASSINADO.apk.sha256)
+
+      - name: Publicar APK Release comercial
+        if: steps.release_key.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILIMITADO-3.0.0-RELEASE-ASSINADO
+          path: apk-release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publicar logs de falha
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: GameSpace-1.3.1-build-diagnostics
+          name: logs-build-ilimitado-3.0.0
           path: |
-            **/build/reports/**
-            **/build/outputs/logs/**
+            ${{ steps.source.outputs.project_dir }}/app/build/reports/**
+            ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
+            $GITHUB_WORKSPACE/build-debug.log
           if-no-files-found: ignore
           retention-days: 7
