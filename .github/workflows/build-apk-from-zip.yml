@@ -1,4 +1,4 @@
-name: ILIMITADO 3.0.0 - Validate and Build Debug APK
+name: ILIMITADO 3.1.0 - Game Space and Wireless ADB
 
 on:
   workflow_dispatch:
@@ -7,20 +7,20 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-3.0.0-GAME-SPACE.zip"
+      - "ILIMITADO-3.1.0-GAME-SPACE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
   pull_request:
     branches:
       - main
     paths:
-      - "ILIMITADO-3.0.0-GAME-SPACE.zip"
+      - "ILIMITADO-3.1.0-GAME-SPACE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-3-game-space-${{ github.ref }}
+  group: ilimitado-3-1-0-game-space-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +31,7 @@ env:
 
 jobs:
   build-debug:
-    name: Validate source and build Debug APK
+    name: Validate and build ILIMITADO 3.1.0 Debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -46,7 +46,7 @@ jobs:
           java-version: "17"
           cache-jdk: false
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK 36
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
@@ -69,14 +69,13 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.0.0-GAME-SPACE.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.1.0-GAME-SPACE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::ILIMITADO-3.0.0-GAME-SPACE.zip não encontrado na raiz do repositório."
+            echo "::error::ILIMITADO-3.1.0-GAME-SPACE.zip não encontrado na raiz do repositório."
             exit 1
           fi
-
           unzip -tq "$ZIP_FILE"
-          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.0.0"
+          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.1.0"
           rm -rf "$PROJECT_DIR"
           mkdir -p "$PROJECT_DIR"
           unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
@@ -87,6 +86,8 @@ jobs:
             app/build.gradle.kts \
             app/src/main/AndroidManifest.xml \
             app/src/main/java/com/ilimitado/optimizer/MainActivity.kt \
+            app/src/main/java/com/ilimitado/optimizer/core/adb/AdbRepository.kt \
+            app/src/main/java/com/ilimitado/optimizer/overlay/GameOverlayService.kt \
             scripts/verify-source.sh; do
             if [[ ! -s "$PROJECT_DIR/$required" ]]; then
               echo "::error::Arquivo obrigatório ausente no ZIP: $required"
@@ -97,118 +98,31 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "source_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-      - name: Repair known dependency, Kotlin and META-INF build issues
-        id: repair
-        working-directory: ${{ steps.source.outputs.project_dir }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          # A) Kadb resolves SPAKE2-Java from JitPack. Add only that dependency group.
-          settings = Path("settings.gradle.kts")
-          settings_text = settings.read_text(encoding="utf-8")
-          jitpack_block = '''
-                  maven {
-                      url = uri("https://jitpack.io")
-                      content {
-                          includeGroup("com.github.Flyfish233")
-                      }
-                  }
-          '''
-          if "https://jitpack.io" not in settings_text:
-              match = re.search(
-                  r"dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{",
-                  settings_text,
-              )
-              if match is None:
-                  raise SystemExit(
-                      "Não foi possível localizar dependencyResolutionManagement.repositories "
-                      "em settings.gradle.kts."
-                  )
-              settings_text = settings_text[:match.end()] + jitpack_block + settings_text[match.end():]
-              settings.write_text(settings_text, encoding="utf-8")
-          if "https://jitpack.io" not in settings.read_text(encoding="utf-8"):
-              raise SystemExit("JitPack não foi configurado corretamente.")
-          print("[OK] JitPack configurado para com.github.Flyfish233.")
-
-          # B) Correct implicit LinearLayout receivers in Ui helper calls in MainActivity.
-          main_activity = Path("app/src/main/java/com/ilimitado/optimizer/MainActivity.kt")
-          kotlin_text = main_activity.read_text(encoding="utf-8")
-          ui_this = re.compile(r"(\bUi\.[A-Za-z_][A-Za-z0-9_]*\s*\(\s*)this(?!@)\b")
-          patched_text, replacements = ui_this.subn(r"\1this@MainActivity", kotlin_text)
-          if replacements:
-              main_activity.write_text(patched_text, encoding="utf-8")
-              print(f"[FIX] {replacements} chamada(s) Ui.* agora usam this@MainActivity.")
-          else:
-              print("[OK] Nenhuma chamada Ui.*(this) pendente em MainActivity.")
-
-          # C) Exclude duplicate multi-release OSGi metadata that Android does not use.
-          # Run #330 showed the same path contributed by BouncyCastle and JSpecify JARs.
-          build_file = Path("app/build.gradle.kts")
-          build_text = build_file.read_text(encoding="utf-8")
-          exclude_line = 'excludes += "META-INF/versions/**"'
-          if exclude_line not in build_text:
-              android_open = re.search(r"(?m)^(\s*)android\s*\{", build_text)
-              if android_open is None:
-                  raise SystemExit("Não foi possível localizar o bloco android { em app/build.gradle.kts.")
-              indent = android_open.group(1) + "    "
-              packaging_block = (
-                  "\n"
-                  + indent + "packaging {\n"
-                  + indent + "    resources {\n"
-                  + indent + "        " + exclude_line + "\n"
-                  + indent + "    }\n"
-                  + indent + "}\n"
-              )
-              insert_at = android_open.end()
-              build_text = build_text[:insert_at] + packaging_block + build_text[insert_at:]
-              build_file.write_text(build_text, encoding="utf-8")
-              print("[FIX] Recursos multi-release META-INF/versions/** excluídos do APK Android.")
-          else:
-              print("[OK] Exclusão META-INF/versions/** já presente.")
-
-          # Fail early if the expected repair markers are missing.
-          if "https://jitpack.io" not in settings.read_text(encoding="utf-8"):
-              raise SystemExit("Validação JitPack falhou.")
-          if exclude_line not in build_file.read_text(encoding="utf-8"):
-              raise SystemExit("Validação da exclusão META-INF falhou.")
-          PY
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
-          cache-disabled: true
-
-      - name: Validate app identity and source policy
+      - name: Validate source, permissions and dependency declarations
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 40' "$BUILD"
-          grep -Fq 'versionName = "3.0.0"' "$BUILD"
+          grep -Fq 'versionCode = 41' "$BUILD"
+          grep -Fq 'versionName = "3.1.0"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 30' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
           grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
+          grep -Fq 'com.flyfishxu:kadb-mdns:2.2.0' "$BUILD"
           grep -Fq 'https://jitpack.io' settings.gradle.kts
           grep -Fq 'META-INF/versions/**' "$BUILD"
 
-          if grep -RqE 'QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|Shizuku|Magisk|Xposed|Brevent' app/src/main; then
-            echo "::error::Encontrada uma permissão ou integração fora do escopo Game Space."
+          if grep -RqE 'QUERY_ALL_PACKAGES|Shizuku|Magisk|Xposed|LSPosed|Brevent' app/src/main; then
+            echo "::error::Foi encontrada uma permissão ou integração fora do escopo Game Space."
             exit 1
           fi
-
           bash scripts/verify-source.sh
-          echo "[OK] Identidade, permissões, dependências e correções verificadas."
+          echo "[OK] Identidade, permissões, overlay, mDNS e política ADB verificados."
 
-      - name: Resolve Android dependencies
-        id: dependencies
+      - name: Resolve Android runtime dependencies
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
@@ -235,7 +149,7 @@ jobs:
           set -e
           exit "$build_status"
 
-      - name: Verify Debug APK package and signature
+      - name: Verify Debug APK package, version and signature
         id: verify_apk
         if: steps.android_build.outcome == 'success'
         env:
@@ -247,43 +161,42 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
-
           test -s "$APK"
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='40' versionName='3.0.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='41' versionName='3.1.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           "$APKSIGNER" verify --verbose "$APK"
 
           OUT="$GITHUB_WORKSPACE/apk-debug"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
+          cp "$APK" "$OUT/ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
           {
             echo "Aplicativo: ILIMITADO"
-            echo "Versão: 3.0.0"
-            echo "versionCode: 40"
+            echo "Versão: 3.1.0"
+            echo "versionCode: 41"
             echo "Pacote: com.ilimitado.optimizer.debug"
             echo "Tipo: Debug para testes; não distribuir comercialmente"
             echo "compileSdk: 36 | minSdk: 30 | targetSdk: 36"
-            echo "Java: 17 | Gradle: 8.13"
+            echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
             echo "ZIP-fonte SHA-256: $SOURCE_SHA256"
           } > "$OUT/ORIGEM-DO-BUILD.txt"
-          (cd "$OUT" && sha256sum ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
+          (cd "$OUT" && sha256sum ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
 
       - name: Upload Debug APK for device testing
         if: steps.verify_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.0.0-DEBUG-TESTE-NAO-DISTRIBUIR
+          name: ILIMITADO-3.1.0-DEBUG-TESTE-NAO-DISTRIBUIR
           path: apk-debug/
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload build diagnostics
+      - name: Upload build diagnostics even when build fails
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.0.0-BUILD-DIAGNOSTICS
+          name: ILIMITADO-3.1.0-BUILD-DIAGNOSTICS
           path: |
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
@@ -292,8 +205,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Report pending commercial license review
+      - name: Report commercial release gate
         if: always()
         shell: bash
         run: |
-          echo "::notice::Este workflow gera somente APK Debug para testes. A dependência SPAKE2-Java transitiva do Kadb requer revisão das obrigações GPL-3.0 antes de qualquer distribuição comercial."
+          echo "::notice::Este workflow gera somente APK Debug para testes. Revise todas as licenças transitivas do Kadb/SPAKE2 e os requisitos de assinatura antes de distribuir uma versão comercial."
