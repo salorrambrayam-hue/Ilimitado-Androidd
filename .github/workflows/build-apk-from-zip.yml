@@ -135,6 +135,9 @@ jobs:
           grep -Fq 'RemoteInput.Builder(REMOTE_INPUT_KEY)' app/src/main/java/com/ilimitado/optimizer/core/adb/WirelessAdbPairingService.kt
           grep -Fq 'POST_NOTIFICATIONS' app/src/main/AndroidManifest.xml
           grep -Fq 'startForegroundService(serviceIntent)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'import android.view.ViewGroup' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'scroll.addView(viewport, ViewGroup.LayoutParams(-1, -2))' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          ! grep -Fq 'ScrollView.LayoutParams' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'https://jitpack.io' "$SETTINGS"
           grep -Fq 'META-INF/versions/**' "$BUILD"
 
