@@ -7,7 +7,13 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-3.1.1-GAME-SPACE.zip"
+      - "ILIMITADO-3.1.1-GAME-SPACE*.zip"
+      - ".github/workflows/build-apk-from-zip.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "ILIMITADO-3.1.1-GAME-SPACE*.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
@@ -64,7 +70,7 @@ jobs:
           gradle-version: "8.13"
           cache-disabled: true
 
-      - name: Verify active toolchain
+      - name: Verify toolchain
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -74,18 +80,27 @@ jobs:
           java -version 2>&1 | grep -Eq 'version "17([.]|\")'
           echo "[OK] Java 17 and Gradle 8.13 are active."
 
-      - name: Extract and validate source package
+      - name: Locate, extract and validate source ZIP
         id: source
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.1.1-GAME-SPACE.zip"
-          if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Missing ILIMITADO-3.1.1-GAME-SPACE.zip in repository root."
-            echo "::error::Upload the 3.1.1 source ZIP; this workflow does not accept the 3.1.0 archive."
+          ROOT="$GITHUB_WORKSPACE"
+          STANDARD="$ROOT/ILIMITADO-3.1.1-GAME-SPACE.zip"
+          CORRECTED="$ROOT/ILIMITADO-3.1.1-GAME-SPACE-CORRIGIDO.zip"
+
+          if [[ -s "$STANDARD" ]]; then
+            ZIP_FILE="$STANDARD"
+          elif [[ -s "$CORRECTED" ]]; then
+            ZIP_FILE="$CORRECTED"
+          else
+            echo "::error::Não encontrei ZIP 3.1.1 na raiz. Envie ILIMITADO-3.1.1-GAME-SPACE.zip ou ILIMITADO-3.1.1-GAME-SPACE-CORRIGIDO.zip."
+            echo "Arquivos ZIP encontrados na raiz:"
+            find "$ROOT" -maxdepth 1 -type f -iname '*.zip' -printf '%f (%s bytes)\n' || true
             exit 1
           fi
 
+          echo "[OK] Pacote-fonte selecionado: $(basename "$ZIP_FILE")"
           unzip -tq "$ZIP_FILE"
           PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.1.1"
           rm -rf "$PROJECT_DIR"
@@ -104,24 +119,27 @@ jobs:
             app/src/main/java/com/ilimitado/optimizer/ui/GameSpaceCoreView.kt
             scripts/verify-source.sh
           )
-          for relative_path in "${required_files[@]}"; do
-            if [[ ! -s "$PROJECT_DIR/$relative_path" ]]; then
-              echo "::error::Required source file is missing: $relative_path"
+          for required in "${required_files[@]}"; do
+            if [[ ! -s "$PROJECT_DIR/$required" ]]; then
+              echo "::error::Arquivo obrigatório ausente no ZIP: $required"
               exit 1
             fi
           done
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "source_file=$(basename "$ZIP_FILE")" >> "$GITHUB_OUTPUT"
           echo "source_sha256=$(sha256sum "$ZIP_FILE" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "[OK] Source archive is valid and all required files are present."
 
-      - name: Validate app identity, dependencies and source fixes
+      - name: Validate app identity, dependencies and source code
+        id: source_validation
         working-directory: ${{ steps.source.outputs.project_dir }}
         shell: bash
         run: |
           set -Eeuo pipefail
           BUILD="app/build.gradle.kts"
-          SETTINGS="settings.gradle.kts"
+          MAIN="app/src/main/java/com/ilimitado/optimizer/MainActivity.kt"
+          OVERLAY="app/src/main/java/com/ilimitado/optimizer/overlay/GameOverlayService.kt"
+          CORE="app/src/main/java/com/ilimitado/optimizer/ui/GameSpaceCoreView.kt"
 
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
           grep -Fq 'versionCode = 42' "$BUILD"
@@ -131,16 +149,25 @@ jobs:
           grep -Fq 'targetSdk = 36' "$BUILD"
           grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
           ! grep -Fq 'com.flyfishxu:kadb-mdns' "$BUILD"
-          grep -Fq 'https://jitpack.io' "$SETTINGS"
+          grep -Fq 'https://jitpack.io' settings.gradle.kts
           grep -Fq 'META-INF/versions/**' "$BUILD"
 
+          # Regressions from Run #337: keep the fixed Android API references in source.
+          ! grep -Eq 'setSelectAllOnFocus|selectAllOnFocus' "$MAIN"
+          grep -Fq 'import android.content.pm.ServiceInfo' "$OVERLAY"
+          ! grep -Fq 'import android.app.ServiceInfo' "$OVERLAY"
+          grep -Fq 'ViewGroup.LayoutParams(-1, -2)' "$OVERLAY"
+          ! grep -Fq 'ScrollView.LayoutParams' "$OVERLAY"
+          grep -Fq 'import android.graphics.RadialGradient' "$CORE"
+          ! grep -Fq 'android.graphics.drawable.RadialGradient' "$CORE"
+
           if grep -RqE 'QUERY_ALL_PACKAGES|Shizuku|Magisk|Xposed|LSPosed|Brevent|kadb-mdns' app/src/main app/build.gradle.kts; then
-            echo "::error::A removed integration or dependency was found in the Game Space source."
+            echo "::error::Foi encontrada uma permissão, integração ou dependência fora do escopo 3.1.1."
             exit 1
           fi
 
           bash scripts/verify-source.sh
-          echo "[OK] ILIMITADO 3.1.1 identity, source and ADB implementation validated."
+          echo "[OK] Identidade, ADB, NSD, overlay e correções Kotlin validados."
 
       - name: Resolve Android runtime dependencies
         id: dependencies
@@ -161,7 +188,7 @@ jobs:
           set -Eeuo pipefail
           set +e
           gradle --no-daemon --stacktrace --warning-mode all --console=plain \
-            --no-configuration-cache --max-workers=2 \
+            --continue --no-configuration-cache --max-workers=2 \
             :app:lintDebug \
             :app:testDebugUnitTest \
             :app:assembleDebug \
@@ -176,6 +203,7 @@ jobs:
         env:
           PROJECT_DIR: ${{ steps.source.outputs.project_dir }}
           SOURCE_SHA256: ${{ steps.source.outputs.source_sha256 }}
+          SOURCE_FILE: ${{ steps.source.outputs.source_file }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -183,7 +211,6 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
           test -s "$APK"
-
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='42' versionName='3.1.1-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
@@ -194,15 +221,16 @@ jobs:
           mkdir -p "$OUT"
           cp "$APK" "$OUT/ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
           {
-            echo "Application: ILIMITADO"
-            echo "Version: 3.1.1"
-            echo "Version code: 42"
-            echo "Package: com.ilimitado.optimizer.debug"
-            echo "Build: Debug - device testing only; not for commercial distribution"
+            echo "Aplicativo: ILIMITADO"
+            echo "Versão: 3.1.1"
+            echo "versionCode: 42"
+            echo "Pacote: com.ilimitado.optimizer.debug"
+            echo "Tipo: Debug para testes; não distribuir comercialmente"
             echo "compileSdk: 36 | minSdk: 30 | targetSdk: 36"
-            echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
-            echo "Source ZIP SHA-256: $SOURCE_SHA256"
-          } > "$OUT/BUILD-INFO.txt"
+            echo "Java: 17 | Gradle: 8.13"
+            echo "ZIP-fonte: $SOURCE_FILE"
+            echo "ZIP-fonte SHA-256: $SOURCE_SHA256"
+          } > "$OUT/ORIGEM-DO-BUILD.txt"
           (cd "$OUT" && sha256sum ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.1.1-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
 
       - name: Upload Debug APK for device testing
@@ -233,4 +261,4 @@ jobs:
         if: always()
         shell: bash
         run: |
-          echo "::notice::This workflow creates a Debug APK for device testing only. Review Kadb and all transitive dependency licenses, and configure the owner's signing key, before any commercial Release distribution."
+          echo "::notice::Este workflow produz somente APK Debug para teste. Revise as licenças transitivas do Kadb/SPAKE2 e a assinatura antes de qualquer distribuição comercial."
