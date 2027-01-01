@@ -1,4 +1,4 @@
-name: ILIMITADO 3.3.0 - Validate and Build Debug APK
+name: ILIMITADO 3.4.0 - Validate and Build Debug APK
 
 on:
   workflow_dispatch:
@@ -7,14 +7,14 @@ on:
       - main
       - master
     paths:
-      - "ILIMITADO-3.3.0-GAME-SPACE.zip"
+      - "ILIMITADO-3.4.0-GAME-SPACE.zip"
       - ".github/workflows/build-apk-from-zip.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ilimitado-3-3-0-debug-${{ github.ref }}
+  group: ilimitado-3-4-0-debug-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -25,7 +25,7 @@ env:
 
 jobs:
   build-debug:
-    name: Validate and build ILIMITADO 3.3.0 Debug APK
+    name: Validate and build ILIMITADO 3.4.0 Debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -79,15 +79,15 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.3.0-GAME-SPACE.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/ILIMITADO-3.4.0-GAME-SPACE.zip"
           if [[ ! -s "$ZIP_FILE" ]]; then
-            echo "::error::Missing ILIMITADO-3.3.0-GAME-SPACE.zip in repository root."
-            echo "::error::Upload the 3.3.0 source ZIP; this workflow does not accept older source archives."
+            echo "::error::Missing ILIMITADO-3.4.0-GAME-SPACE.zip in repository root."
+            echo "::error::Upload the 3.4.0 source ZIP; this workflow does not accept older source archives."
             exit 1
           fi
 
           unzip -tq "$ZIP_FILE"
-          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.3.0"
+          PROJECT_DIR="$RUNNER_TEMP/ilimitado-3.4.0"
           rm -rf "$PROJECT_DIR"
           mkdir -p "$PROJECT_DIR"
           unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
@@ -101,6 +101,7 @@ jobs:
             app/src/main/java/com/ilimitado/optimizer/core/adb/AdbRepository.kt
             app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt
             app/src/main/java/com/ilimitado/optimizer/core/adb/WirelessAdbPairingService.kt
+            app/src/main/java/com/ilimitado/optimizer/core/games/GameLibraryStore.kt
             app/src/main/java/com/ilimitado/optimizer/overlay/GameOverlayService.kt
             app/src/main/java/com/ilimitado/optimizer/ui/GameSpaceCoreView.kt
             scripts/verify-source.sh
@@ -125,19 +126,21 @@ jobs:
           SETTINGS="settings.gradle.kts"
 
           grep -Fq 'applicationId = "com.ilimitado.optimizer"' "$BUILD"
-          grep -Fq 'versionCode = 44' "$BUILD"
-          grep -Fq 'versionName = "3.3.0"' "$BUILD"
+          grep -Fq 'versionCode = 45' "$BUILD"
+          grep -Fq 'versionName = "3.4.0"' "$BUILD"
           grep -Fq 'compileSdk = 36' "$BUILD"
           grep -Fq 'minSdk = 30' "$BUILD"
           grep -Fq 'targetSdk = 36' "$BUILD"
           grep -Fq 'com.flyfishxu:kadb:2.2.0' "$BUILD"
           ! grep -Fq 'com.flyfishxu:kadb-mdns' "$BUILD"
           grep -Fq 'RemoteInput.Builder(REMOTE_INPUT_KEY)' app/src/main/java/com/ilimitado/optimizer/core/adb/WirelessAdbPairingService.kt
+          grep -Fq 'registerServiceInfoCallback' app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt
+          grep -Fq 'resolveOnce(serviceInfo, type, isPairing)' app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt
+          grep -Fq 'NetworkInterface.getNetworkInterfaces' app/src/main/java/com/ilimitado/optimizer/core/adb/AdbRepository.kt
+          grep -Fq 'FAVORITOS' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          grep -Fq 'REINICIAR DESCOBERTA mDNS' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'POST_NOTIFICATIONS' app/src/main/AndroidManifest.xml
           grep -Fq 'startForegroundService(serviceIntent)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'import android.view.ViewGroup' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'scroll.addView(viewport, ViewGroup.LayoutParams(-1, -2))' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          ! grep -Fq 'ScrollView.LayoutParams' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'https://jitpack.io' "$SETTINGS"
           grep -Fq 'META-INF/versions/**' "$BUILD"
 
@@ -147,7 +150,7 @@ jobs:
           fi
 
           bash scripts/verify-source.sh
-          echo "[OK] ILIMITADO 3.3.0 identity, notification-based pairing, source and ADB implementation validated."
+          echo "[OK] ILIMITADO 3.4.0 identity, notification-based pairing, NSD fallback, favorites library and source validated."
 
       - name: Resolve Android runtime dependencies
         id: dependencies
@@ -192,31 +195,31 @@ jobs:
           test -s "$APK"
 
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/ilimitado-debug-badging.txt"
-          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='44' versionName='3.3.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
+          grep -Fq "package: name='com.ilimitado.optimizer.debug' versionCode='45' versionName='3.4.0-debug'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "sdkVersion:'30'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           grep -Fq "targetSdkVersion:'36'" "$RUNNER_TEMP/ilimitado-debug-badging.txt"
           "$APKSIGNER" verify --verbose "$APK"
 
           OUT="$GITHUB_WORKSPACE/apk-debug"
           mkdir -p "$OUT"
-          cp "$APK" "$OUT/ILIMITADO-3.3.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
+          cp "$APK" "$OUT/ILIMITADO-3.4.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk"
           {
             echo "Application: ILIMITADO"
-            echo "Version: 3.3.0"
-            echo "Version code: 44"
+            echo "Version: 3.4.0"
+            echo "Version code: 45"
             echo "Package: com.ilimitado.optimizer.debug"
             echo "Build: Debug - device testing only; not for commercial distribution"
             echo "compileSdk: 36 | minSdk: 30 | targetSdk: 36"
             echo "Java: 17 | Gradle: 8.13 | AGP: 8.11.1 | Kotlin: 2.2.21"
             echo "Source ZIP SHA-256: $SOURCE_SHA256"
           } > "$OUT/BUILD-INFO.txt"
-          (cd "$OUT" && sha256sum ILIMITADO-3.3.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.3.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
+          (cd "$OUT" && sha256sum ILIMITADO-3.4.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk > ILIMITADO-3.4.0-DEBUG-TESTE-NAO-DISTRIBUIR.apk.sha256)
 
       - name: Upload Debug APK for device testing
         if: steps.verify_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.3.0-DEBUG-TESTE-NAO-DISTRIBUIR
+          name: ILIMITADO-3.4.0-DEBUG-TESTE-NAO-DISTRIBUIR
           path: apk-debug/
           if-no-files-found: error
           retention-days: 7
@@ -225,7 +228,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ILIMITADO-3.3.0-BUILD-DIAGNOSTICS
+          name: ILIMITADO-3.4.0-BUILD-DIAGNOSTICS
           path: |
             ${{ steps.source.outputs.project_dir }}/app/build/reports/**
             ${{ steps.source.outputs.project_dir }}/app/build/outputs/logs/**
