@@ -137,8 +137,14 @@ jobs:
           grep -Fq 'registerServiceInfoCallback' app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt
           grep -Fq 'resolveOnce(serviceInfo, type, isPairing)' app/src/main/java/com/ilimitado/optimizer/core/adb/AndroidAdbMdnsDiscovery.kt
           grep -Fq 'NetworkInterface.getNetworkInterfaces' app/src/main/java/com/ilimitado/optimizer/core/adb/AdbRepository.kt
-          grep -Fq 'FAVORITOS' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
-          grep -Fq 'REINICIAR DESCOBERTA mDNS' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
+          MAIN='app/src/main/java/com/ilimitado/optimizer/MainActivity.kt'
+          grep -Fq 'FAVORITOS' "$MAIN"
+          grep -Fq 'REINICIAR DESCOBERTA mDNS' "$MAIN"
+          grep -Fq 'Ui.text(this@MainActivity, "MEUS JOGOS"' "$MAIN"
+          ! grep -Fq 'Ui.text(this, "MEUS JOGOS"' "$MAIN"
+          status_line=$(grep -nF 'val status = Ui.text(' "$MAIN" | head -n1 | cut -d: -f1)
+          restart_line=$(grep -nF 'REINICIAR DESCOBERTA mDNS' "$MAIN" | head -n1 | cut -d: -f1)
+          [[ -n "$status_line" && -n "$restart_line" && "$restart_line" -gt "$status_line" ]]
           grep -Fq 'POST_NOTIFICATIONS' app/src/main/AndroidManifest.xml
           grep -Fq 'startForegroundService(serviceIntent)' app/src/main/java/com/ilimitado/optimizer/MainActivity.kt
           grep -Fq 'https://jitpack.io' "$SETTINGS"
